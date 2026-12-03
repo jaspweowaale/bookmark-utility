@@ -69,7 +69,12 @@ function Start-CftSession {
     [Parameter(Mandatory=$true)][string]$ProfileDir,
     [Parameter(Mandatory=$true)][int]$Port,
     [string]$ExtensionPath = $null,
-    [switch]$Headless
+    [switch]$Headless,
+    # Defaults to Chrome for Testing (the existing, verified path). Pass a
+    # different Chromium-based browser's exe here to reuse this same
+    # disposable-profile/CDP driver against it -- e.g. real Edge, to check
+    # compatibility without assuming it needs a separate manual-only flow.
+    [string]$BrowserPath = $script:CftPath
   )
   New-Item -ItemType Directory -Force -Path $ProfileDir | Out-Null
   $args = @('--disable-gpu','--no-first-run','--no-sandbox',"--user-data-dir=$ProfileDir","--remote-debugging-port=$Port")
@@ -78,7 +83,7 @@ function Start-CftSession {
   $args += 'about:blank'
   $outLog = [System.IO.Path]::GetTempFileName()
   $errLog = [System.IO.Path]::GetTempFileName()
-  $proc = Start-Process -FilePath $script:CftPath -ArgumentList $args -PassThru -NoNewWindow -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+  $proc = Start-Process -FilePath $BrowserPath -ArgumentList $args -PassThru -NoNewWindow -RedirectStandardOutput $outLog -RedirectStandardError $errLog
   Start-Sleep -Seconds 2
   return @{ Proc = $proc; Port = $Port; ProfileDir = $ProfileDir; ErrLog = $errLog }
 }

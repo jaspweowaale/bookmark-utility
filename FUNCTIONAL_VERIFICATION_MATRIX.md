@@ -67,6 +67,57 @@ never treated as equivalent to runtime verification — tracked separately.
 - The portable utility has no live bookmark store to flag/remove/backup/recover against — it works on an imported snapshot and exports a cleaned copy. This is the approved design (section 7 of an earlier instruction), not a missing feature.
 - The portable utility's live-network testing is **not blocked** the way the extension's is, because Go's networking never needs a browser permission grant — this is the core reason the hybrid architecture was built.
 
+## Cross-browser compatibility — Edge, 2026-12-03
+
+**Verified (runtime), both distribution options, on real branded Edge
+(158.0.4370.45, existing install, nothing installed this session).** Full
+detail: `tests/EDGE_COMPATIBILITY.md`. Headline: `--load-extension` works
+on Edge (an earlier untested assumption that it wouldn't was wrong);
+dashboard mode/read/duplicate-detection and the portable UI's import/scan
+all confirmed via real API calls, not static review. One real environment
+finding, not a product defect: Edge's first-run bookmark-import-from-
+default-browser fires even with `--no-first-run`, so a "disposable" Edge
+profile isn't bookmark-empty the way Chrome/CfT's is — confirmed strictly
+one-directional (the real Chrome profile's `Bookmarks` file was directly
+inspected afterward and contains zero trace of this session's test data).
+Brave/Vivaldi/Opera/Opera GX remain untested, pending install authorization
+— not assumed to need a manual-only flow when that happens.
+
+## Security — delta review, 2026-12-03 (since commit c3fc47c)
+
+Reviewed every shipped-code change since the last full review (`main.go`,
+`src/linktest.js`, `src/storage.js`, `portable-ui/app.js`,
+`portable-ui/index.html` — via `git diff`, not re-reading unchanged code).
+**No new findings.** `main.go`'s `probeCheckRedirect` extraction is a pure
+refactor (identical logic, confirmed byte-for-byte in the diff and by the
+unaffected test suite). `src/linktest.js`'s `pump()` fix is a pure
+control-flow change to promise settlement — `isExcludedHost` itself
+untouched. The new portable-UI manual-verification/retest code uses only
+`createElement`/`textContent`/`.value` (zero `innerHTML`), reuses the
+existing `/api/storage/put` path unchanged, and `forceRetest` never
+bypasses `isExcludedHost`/`probeCheckRedirect` (those run inside
+`testOneUrl`/`doProbe`, upstream of that flag entirely).
+
+**Assessment of the standing redirect-target-recheck finding (item 7 of
+the original review): not a release blocker, recommendation unchanged.**
+Re-confirmed precisely where it lives: `src/linktest.js`'s default
+`browserFetchProbe` (used by the extension) sets `redirect: 'follow'` and
+never re-checks `isExcludedHost` against `resp.url` after redirects are
+followed. This session's own redirect-testing work independently
+established that the **portable utility already does not have this gap** —
+its Go backend's `probeCheckRedirect` re-checks every redirect hop and
+refuses any landing on a private/internal address (proven via unit tests
+and live testing this session). The extension's gap is unchanged, still
+disclosed, still low severity (`credentials: 'omit'` applies to the
+redirect target too, so nothing sensitive can leak; the only exposure is
+the classification result itself, visible only to the local user). Closing
+it would require switching the extension from automatic to manual
+redirect-following (`redirect: 'manual'` + a hand-rolled per-hop loop,
+plus research into whether an extension's optional host permission even
+exposes the Location header for a cross-origin manual redirect) — a
+materially larger change than warranted here, consistent with the original
+assessment. **Not fixed, not recommended as a release blocker.**
+
 ## Known limitations surfaced this session, corrected or flagged
 
 - **A real fixture-server bug was found and fixed**: `self.path` includes the query string, so `int(path.split('/')[2])` threw on `"404?i=5"`-style paths and silently fell back to 404 for every status code and every `/slow/<ms>` delay. This means the two largest extension-side benchmark runs (1,000 and 10,000) had a skewed status mix (everything defaulting toward 404-like behavior) and the `/slow/` delays were likely not actually slow. **The throughput/timing/memory numbers from those runs remain valid** (request volume and pattern were unaffected), but the classification-mix breakdown for those specific runs should not be treated as representative. Fixed; a smaller corrected validation was attempted but is blocked by the permission issue below.

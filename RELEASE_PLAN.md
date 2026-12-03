@@ -92,12 +92,14 @@ extension-platform reporting, 2026.
 
 **Practical implication:** one MV3 package should work unmodified across
 all six — no per-browser code branches, build variants, or polyfills are
-anticipated. This should be *confirmed in practice* once functional
-testing (main plan doc) is complete and the extension has actually been
-loaded and exercised in at least Chrome and Edge; this document's
-confidence is based on API-surface analysis, not an exhaustive live test
-across all six browsers (that would be disproportionate for a v0.1.0
-hobby-scale tool, and is not recommended as a blocking requirement).
+anticipated. This document's confidence is based on API-surface analysis
+for Brave/Vivaldi/Opera/Opera GX specifically (not an exhaustive live test
+across all six, which would be disproportionate for a v0.1.0 hobby-scale
+tool and is not recommended as a blocking requirement) — but **Chrome and
+Edge are no longer analysis-only**: both distribution options were
+confirmed working live on real Edge, 2026-12-03, including a real finding
+that `--load-extension` works on branded Edge (an earlier assumption to
+the contrary was untested and wrong) — see `tests/EDGE_COMPATIBILITY.md`.
 
 ## 2. Target OS coverage: Windows, macOS, Linux
 

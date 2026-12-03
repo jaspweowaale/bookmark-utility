@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-03 seventh pass — security delta review + Edge compatibility)
+
+- **Security delta review** of every shipped-code change since the last
+  full review: no new findings. Assessed the standing redirect-target-
+  recheck limitation (extension-only; the portable utility's Go backend
+  already re-checks every redirect hop, confirmed this session) and
+  concluded it remains correctly disclosed, low-severity, and not a
+  release blocker — not fixed, consistent with the original assessment.
+  See `FUNCTIONAL_VERIFICATION_MATRIX.md`'s new "Security — delta review"
+  section.
+- **Edge compatibility verified live** on the existing Edge install (no
+  new install): both distribution options confirmed working via real API
+  calls, not assumed from "Chromium-based" or from lacking a dedicated
+  testing distribution. `tests/cft-driver.ps1` gained an optional
+  `-BrowserPath` parameter (backward-compatible default) to reuse the
+  existing CDP driver against Edge instead of writing new infrastructure.
+  Real finding: `--load-extension` works on branded Edge (an earlier
+  untested assumption that it wouldn't was wrong); and Edge's first-run
+  bookmark import fires even with `--no-first-run`, confirmed one-
+  directional and non-persistent (no trace left in the real Chrome
+  profile). See `tests/EDGE_COMPATIBILITY.md`.
+
 ## Unreleased (continued, 2026-12-03 sixth pass — portable utility feature parity: manual verification + retest)
 
 - **Closed a real feature-parity gap against the original spec (item 5,
