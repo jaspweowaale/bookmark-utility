@@ -1,15 +1,37 @@
 # Bookmark Utility
 
-By **Holistic Data**. A small, local-only Chromium (Manifest V3) extension for finding **duplicate**
-bookmarks and **dead** links (HTTP 404/410, GET-confirmed). No backend,
-telemetry, analytics, or third-party services. Nothing is modified until you
-explicitly ask it to.
+By **Holistic Data**. A small, local-only tool for finding **duplicate**
+bookmarks and **dead** links (HTTP 404/410, GET-confirmed), available two
+ways that share one JS engine (`src/`) and differ only in how they reach
+the network/storage — see "Two ways to run this" below. No backend,
+telemetry, analytics, or third-party services beyond the single optional
+donation link in the UI footer. Nothing is modified until you explicitly
+ask it to.
 
-## Install (unpacked, for now — not published anywhere)
+**Status: unpublished, not released anywhere** (no store, no public
+GitHub, no website deploy) — local development only. See
+`HANDOVER_20261203.md` for the current, complete project state; this
+README covers usage, not status.
 
-1. `chrome://extensions` → enable Developer mode.
-2. Load unpacked → point at this folder.
-3. Click the toolbar icon → "Open Dashboard".
+## Two ways to run this
+
+1. **Browser add-on** (Chrome/Edge, Manifest V3) — install unpacked for
+   now (not published to any store):
+   1. `chrome://extensions` → enable Developer mode.
+   2. Load unpacked → point at this folder.
+   3. Click the toolbar icon → "Open Dashboard".
+2. **Portable utility** (`bookmarkutility.exe`, Windows) — a self-contained
+   Go-backed app that works on an exported bookmarks file instead of your
+   browser's live store, so it needs no browser permission grant at all to
+   test links over the real network. Run the exe directly; it opens its UI
+   in your default browser automatically. See `BENCHMARKS.md` for measured
+   size/performance and `tests/PORTABLE_SECURITY.md` for its security
+   model (loopback-only, per-launch token, no persistent service).
+
+Both share the same classification/duplicate/import-export rules in
+`src/*.js` — see `FUNCTIONAL_VERIFICATION_MATRIX.md` for exactly what's
+verified for each, and where they intentionally differ (the portable tool
+has no live bookmark store to flag/remove/back up against).
 
 ## What it does
 
@@ -93,6 +115,15 @@ reopened run resumes rather than restarting).
   mode. Reuses `linktest.isConfirmedBroken()` rather than re-deciding what
   counts as a dead link, so Simple and Advanced mode can never disagree on
   that point.
+- `src/donation.js` — single source of truth for the optional support
+  link(s) rendered in both UIs' footers.
+
+The portable utility (`main.go`, `portable-ui/`) reuses every file above
+unmodified via two narrow adapter points: `linktest.setHttpProbe()` and
+`storage.setStorageBackend()` swap in a Go-backed HTTP probe and a
+file-based storage backend respectively — zero duplicated classification,
+duplicate-detection, or import/export logic between the two distribution
+options.
 
 ## Permissions
 
@@ -113,6 +144,23 @@ button — not granted up front.
   after each run.
 - `tests/MANUAL_QA.md` — checklist for the live `chrome.bookmarks` mutation
   path, run only in a disposable browser profile, never your real one.
+
+## Support
+
+Both the add-on and the portable utility show one small, static footer
+link ("Support on Ko-fi") — no pop-ups, reminders, tracking, or payment
+processing code; it's a plain outbound link opened only if you click it.
+Source: `src/donation.js`.
+
+## Further documentation
+
+`CHANGELOG.md` (history), `BENCHMARKS.md` (measured performance),
+`FUNCTIONAL_VERIFICATION_MATRIX.md` (what's verified vs. implemented vs.
+blocked, both distribution options), `tests/PORTABLE_SECURITY.md`
+(portable backend security/lifecycle), `RELEASE_PLAN.md` / `WEBSITE_PLAN.md`
+(distribution planning, nothing acted on), `CONSOLIDATED_INTERACTIVE_CHECKLIST.md`
+(remaining human-only verification steps), `HANDOVER_20261203.md`
+(current complete project state / session handover).
 
 ## Known limitations (v0.1.0)
 

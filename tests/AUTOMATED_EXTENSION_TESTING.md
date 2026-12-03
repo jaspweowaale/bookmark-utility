@@ -104,37 +104,44 @@ bookmark mutation before killing the process** if you need it to survive a
 restart. Within a single continuous session this doesn't matter at all —
 only relevant when deliberately testing cross-restart behavior.
 
-## Known limitation: `confirm()`/`alert()` dialogs from button clicks
+## Resolved: `confirm()`/`alert()` dialogs — fixed at the architecture level
 
-Several dashboard actions (`removeSelected`, the duplicate-cleanup button)
-call native `confirm()` **before** mutating, and `flagSelected`/
-`unflagSelected`/`removeEntries`/`recoverBackup` all call `alert()` after.
+**This section originally documented a CDP dialog-automation gap. That gap
+no longer exists** — `dashboard.js` replaced every native `confirm()`/
+`alert()` call with a custom DOM modal (`showAlert()`/`showConfirm()`,
+backed by `#modalOverlay`/`#modalOk`/`#modalCancel` in `dashboard.html`),
+specifically because native-dialog automation proved unreliable. A custom
+modal is a normal DOM element, so a plain `document.querySelector(...).click()`
+via `Invoke-CdpEval` dismisses/confirms it — no `Page.handleJavaScriptDialog`,
+no dialog-event race, no WebSocket-disconnect risk. Verified end-to-end
+against the real extension: manual remove → backup → recover, and
+duplicate cleanup, both now work via real `chrome.bookmarks` calls through
+this driver. `Invoke-CdpRealClick` (coordinate-based synthetic click) was
+tried first for these and proved flaky (same issue noted below for the
+permission button); plain `.click()` via `Invoke-CdpEval` is the reliable
+choice for anything that isn't gated on a trusted user gesture.
 
-- **`alert()` (post-mutation):** the mutation itself happens *before* the
-  alert, so you don't need to successfully dismiss it to know whether the
-  action worked — kill the browser (after the 2–3s write-settle wait
-  above) and check bookmark state from a **fresh** `Start-CftSession`
-  against the same `-ProfileDir` instead of fighting the blocked tab.
-  Confirmed working this way for flag/unflag.
-- **`confirm()` (pre-mutation, gates the action):** this one could not be
-  reliably automated this session. `Page.handleJavaScriptDialog` and a
-  synthetic `Enter` keypress were both tried; a proper
-  `Page.enable` → click → wait-for-`Page.javascriptDialogOpening`-event →
-  `Page.handleJavaScriptDialog` sequence on one persistent connection hit
-  an unexplained WebSocket disconnect partway through. **The safe
-  fallback if automation fails is that nothing happens** — confirmed:
-  an unanswered `confirm()` correctly leaves the bookmark untouched and
-  creates no backup, it does not fail open. Removal/duplicate-cleanup via
-  this driver remain a manual-interactive check for now; this is a
-  narrower, specific gap, not the original broad "can't load the
-  extension at all" problem, which this driver solves completely.
-- **`chrome.permissions.request()` (for live network link-testing):** a
-  genuine `Input.dispatchMouseEvent` click on the Test button did not
-  result in the permission being granted, and attempting to screenshot/
-  evaluate afterward hung — consistent with an unanswered native
-  permission bubble. Also not solved this session; the HEAD→GET→classify
-  logic itself has full unit-test coverage with mocked `fetch`, so this
-  gap is specifically about the permission UI, not the testing logic.
+## Remaining limitation: `chrome.permissions.request()` for live network testing
+
+Not resolved by the modal fix above — this is a **native browser permission
+prompt**, not application UI, so it can't be replaced with a custom
+element. A genuine `Input.dispatchMouseEvent` click on the Test button does
+not result in the permission being granted in a disposable Chrome for
+Testing profile; `chrome.permissions.contains()` confirmed `false`
+afterward, and a direct `fetch()` from the extension context then fails
+with `TypeError: Failed to fetch`. Confirmed via the W3C WebExtensions
+community group issue #260 that no supported Chrome/Edge mechanism exists
+to silently pre-grant an optional host permission on a fresh profile — this
+is a platform-level gap, not a defect in this driver or the extension. A
+one-time real human click granting this permission in a disposable profile
+is the only way around it (see `CONSOLIDATED_INTERACTIVE_CHECKLIST.md`,
+item 1); once granted, it persists for that profile's lifetime. The
+HEAD→GET→classify logic itself has full unit-test coverage with mocked
+`fetch` (`tests/unit/linktest.test.js`), so this gap is specifically about
+the permission UI, not the testing logic — and the **portable backend**
+(Go, same-origin, no browser permission involved) is unaffected and was
+used for all real large-scale network benchmarking instead (see
+`BENCHMARKS.md`).
 
 ## Cleanup
 
