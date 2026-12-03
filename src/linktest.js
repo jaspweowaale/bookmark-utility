@@ -160,7 +160,15 @@ export function runLinkTests(entries, { concurrency = 5, perDomainLimit = 2, tim
     }
 
     function pump() {
-      if (stopped) return;
+      if (stopped) {
+        // A request that was already in flight when stop was requested
+        // still calls pump() via its own .finally() when it completes --
+        // that call must still be allowed to resolve once it's the last
+        // one, or a stop requested while anything is active hangs forever
+        // (the caller's await never returns, scanActive never resets).
+        if (active === 0) resolve();
+        return;
+      }
       if (shouldStop()) {
         stopped = true;
         if (active === 0) resolve();

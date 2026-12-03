@@ -1,5 +1,5 @@
 import { test, assert, assertEqual } from '../harness.js';
-import { classify, isExcludedHost, isConfirmedBroken, testOneUrl } from '../../src/linktest.js';
+import { classify, isExcludedHost, isConfirmedBroken, testOneUrl, runLinkTests } from '../../src/linktest.js';
 
 test('classify: 404/410 are distinct from generic 4xx', () => {
   assertEqual(classify(404, false), 'not-found');
@@ -125,6 +125,47 @@ test('testOneUrl: non-http(s) scheme is skipped without making any network call'
     assertEqual(r.classification, 'skipped');
     assertEqual(r.skipReason, 'unsupported-scheme');
   }));
+
+// --- runLinkTests cancellation (regression for a real bug found 2026-12-03
+// via CDP-driven UI testing: Stop Scan permanently stuck the UI, because
+// pump()'s `if (stopped) return;` guard also blocked the resolve-on-last-
+// completion check, so the returned promise never settled once anything
+// was still in flight when stop was requested) ------------------------------
+
+test('runLinkTests: stop requested while requests are in flight still resolves once they land', async () => {
+  const original = window.fetch;
+  window.fetch = async () => {
+    await new Promise((r) => setTimeout(r, 20));
+    return { status: 200, url: 'http://a.example.com/', redirected: false, body: { cancel: () => {} } };
+  };
+  try {
+    let stopNow = false;
+    const results = [];
+    const donePromise = runLinkTests(
+      [{ url: 'http://a.example.com/' }, { url: 'http://b.example.com/' }],
+      { concurrency: 5, perDomainLimit: 5, onResult: (e, r) => results.push(r), shouldStop: () => stopNow }
+    );
+    stopNow = true; // requested immediately, before the mocked fetches land
+    let timedOut = false;
+    await Promise.race([
+      donePromise,
+      new Promise((resolve) => setTimeout(() => { timedOut = true; resolve(); }, 500)),
+    ]);
+    assert(!timedOut, 'runLinkTests never resolved after a mid-flight stop -- pump() hang regression');
+  } finally {
+    window.fetch = original;
+  }
+});
+
+test('runLinkTests: stop requested with nothing in flight resolves immediately', async () => {
+  const donePromise = runLinkTests([], { shouldStop: () => true });
+  let timedOut = false;
+  await Promise.race([
+    donePromise,
+    new Promise((resolve) => setTimeout(() => { timedOut = true; resolve(); }, 200)),
+  ]);
+  assert(!timedOut, 'runLinkTests should resolve immediately when stop is already true and nothing is active');
+});
 
 async function mockWrap(responses, fn) {
   const restore = mockFetchSequence(responses);

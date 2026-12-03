@@ -215,6 +215,70 @@ function Invoke-CdpRealClick {
   return "OK"
 }
 
+# Drives a REAL <input type="file"> via CDP's DOM.setFileInputFiles --
+# this is the genuine browser-level file-selection primitive (what the OS
+# file picker ultimately resolves to), not a JS-level workaround: a
+# FileList is read-only from script, so there is no way to fake this via
+# Runtime.evaluate. Fires the element's native "change" event exactly as
+# a real user selection would, so production code's own event listener
+# runs unmodified -- no app-side hook of any kind is added for this.
+#
+# Must run DOM.enable / DOM.getDocument / DOM.querySelector /
+# DOM.setFileInputFiles on ONE persistent connection, same reason as
+# Dismiss-CdpDialogPersistent above: domain-enablement and nodeIds do not
+# carry over across separate WebSocket connections, and Invoke-CdpRaw
+# always opens a fresh one per call. Confirmed by reproducing the failure
+# first (DOM.querySelector returned "Could not find node with given id"
+# when getDocument/querySelector were split across separate Invoke-CdpRaw
+# calls) before writing it this way.
+function Set-CdpFileInput {
+  param([Parameter(Mandatory=$true)]$Session, [Parameter(Mandatory=$true)][string]$Selector, [Parameter(Mandatory=$true)][string]$FilePath)
+  $target = Get-CdpPageTarget -Session $Session
+  if (-not $target) { return "NO_PAGE_TARGET" }
+  $ws = New-Object System.Net.WebSockets.ClientWebSocket
+  $cts = New-Object System.Threading.CancellationTokenSource
+  $cts.CancelAfter(15000)
+  try {
+    $ws.ConnectAsync([Uri]$target.webSocketDebuggerUrl, $cts.Token).Wait()
+    $nextId = 1
+    function Send($method, $params) {
+      $script:msgId = $nextId
+      $msg = (@{ id = $nextId; method = $method; params = $params } | ConvertTo-Json -Compress -Depth 8)
+      $bytes = [System.Text.Encoding]::UTF8.GetBytes($msg)
+      $ws.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cts.Token).Wait()
+      $nextId++
+    }
+    function Recv() {
+      $buffer = New-Object byte[] 1048576
+      $sb = New-Object System.Text.StringBuilder
+      $i = 0
+      do {
+        $i++
+        if ($i -gt 30) { return $null }
+        $t = $ws.ReceiveAsync([ArraySegment[byte]]::new($buffer), $cts.Token)
+        $t.Wait()
+        $r = $t.Result
+        $sb.Append([System.Text.Encoding]::UTF8.GetString($buffer, 0, $r.Count)) | Out-Null
+      } while (-not $r.EndOfMessage)
+      return $sb.ToString() | ConvertFrom-Json
+    }
+    Send 'DOM.enable' @{}
+    Recv | Out-Null
+    Send 'DOM.getDocument' @{ depth = -1 }
+    $doc = Recv
+    if (-not $doc.result.root.nodeId) { return "NO_DOCUMENT" }
+    Send 'DOM.querySelector' @{ nodeId = $doc.result.root.nodeId; selector = $Selector }
+    $q = Recv
+    if (-not $q.result -or -not $q.result.nodeId) { return "ELEMENT_NOT_FOUND: $Selector ($($q.error.message))" }
+    Send 'DOM.setFileInputFiles' @{ files = @($FilePath); nodeId = $q.result.nodeId }
+    $set = Recv
+    if ($set.error) { return "ERROR: $($set.error.message)" }
+    return "OK"
+  } finally {
+    try { $ws.Dispose() } catch {}
+  }
+}
+
 function Get-ExtensionId {
   param([Parameter(Mandatory=$true)]$Session, [string]$ExpectedName = 'Bookmark Utility')
   Navigate-Cdp -Session $Session -Url 'chrome://extensions/' -WaitSeconds 3
