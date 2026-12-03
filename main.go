@@ -234,24 +234,31 @@ var sharedTransport = &http.Transport{
 	IdleConnTimeout:     30 * time.Second,
 }
 
+// probeCheckRedirect enforces the production redirect-safety rule (the
+// 10-hop cap and the private/internal-address refusal below). Extracted to
+// a named function rather than an inline closure solely so tests can build
+// their own *http.Client with a mocked Transport while exercising this
+// exact safety logic -- it is never duplicated or re-implemented for tests.
+func probeCheckRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return fmt.Errorf("stopped after 10 redirects")
+	}
+	// Unavoidable, justified duplication of the private/internal
+	// address safety rule: this is the one thing JS literally
+	// cannot see ahead of time (where a redirect lands), so it
+	// must be checked here, at the point the redirect is actually
+	// followed. The ORIGINAL url is still filtered by the JS
+	// engine's isExcludedHost() before this endpoint is ever
+	// called at all.
+	if isExcludedHost(req.URL.Hostname()) {
+		return fmt.Errorf("redirect target is a private/internal address, refused")
+	}
+	return nil
+}
+
 var sharedClient = &http.Client{
-	Transport: sharedTransport,
-	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 10 {
-			return fmt.Errorf("stopped after 10 redirects")
-		}
-		// Unavoidable, justified duplication of the private/internal
-		// address safety rule: this is the one thing JS literally
-		// cannot see ahead of time (where a redirect lands), so it
-		// must be checked here, at the point the redirect is actually
-		// followed. The ORIGINAL url is still filtered by the JS
-		// engine's isExcludedHost() before this endpoint is ever
-		// called at all.
-		if isExcludedHost(req.URL.Hostname()) {
-			return fmt.Errorf("redirect target is a private/internal address, refused")
-		}
-		return nil
-	},
+	Transport:     sharedTransport,
+	CheckRedirect: probeCheckRedirect,
 }
 
 func doProbe(target *url.URL, method string, timeout time.Duration) probeResult {
