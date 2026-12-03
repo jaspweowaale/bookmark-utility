@@ -1,0 +1,110 @@
+# Bookmark Utility (portable) — measured performance
+
+All numbers below are actual measurements taken 2026-12-03 on this
+development machine (Windows 11, local SSD unless noted), not estimates.
+Method is stated for each so they can be reproduced. Build:
+`build-release.ps1` (`-ldflags="-s -w" -trimpath`, `CGO_ENABLED=0`).
+
+## Executable size
+
+| Build | Size | Method |
+|---|---|---|
+| Unoptimized (`go build .`, no flags) | 11,032,064 bytes | `Get-Item` after `go build -o x.exe .` |
+| **Optimized** (`-ldflags="-s -w" -trimpath`) | **7,608,832 bytes** (~7.26 MB) | `Get-Item` after `build-release.ps1` |
+| Optimized, zipped | ~3.2 MB (measured on an earlier equivalent build: 3,192,398 bytes for a 7,600,128-byte exe, 42%) | `Compress-Archive` + `Get-Item` |
+
+Reduction from flags alone: **31.1%**, plus a real privacy fix — the
+*unoptimized* build was verified (byte-scanned) to contain the developer's
+Windows username in build-path debug metadata; `-trimpath` removes this
+entirely (verified: zero matches for the username, `C:\Users`, or the
+project's local path in the optimized binary).
+
+Target was "under 10MB, preferably under 5MB". Achieved: under 10MB.
+Under 5MB was not reached without executable packing (UPX etc.), which per
+instruction is not used as a default (antivirus false-positive risk,
+startup overhead, not evaluated further this round). The embedded
+HTML/CSS/JS assets are 31,649 bytes total — negligible; the executable
+size is almost entirely the Go runtime (HTTP server, TLS client, JSON,
+GC/scheduler), not the app's own code or assets.
+
+## Startup time
+
+| Scenario | Time | Method |
+|---|---|---|
+| From the project's `N:\` network share (first run) | 1,817 ms | `Stopwatch` from `Process.Start()` to first stdout line (server ready) |
+| **Local disk, cold (first run, OS file-cache miss)** | **620 ms** | Same method, exe copied to local temp first |
+| **Local disk, warm (second run, cached)** | **25 ms** | Same method, immediate second launch |
+
+The network-share number is an artifact of this dev environment (SMB
+read latency), not representative of the actual distribution scenario
+(a local folder or USB drive) — the local-disk numbers are the
+representative ones. Warm startup of 25ms is well under the 1-second
+target; cold local-disk startup (620ms) is dominated by OS binary-loading
+overhead, not program logic.
+
+## Memory
+
+| Scenario | Working set | Method |
+|---|---|---|
+| Idle, immediately after startup | 7.86–8.94 MB (two separate runs) | `Process.Refresh()` + `WorkingSet64` |
+| **During/after a 20-URL scan, before the shared-client fix** | 50.05 MB | Same, measured right after a real 20-request scan |
+| **During/after a 20-URL scan, after the shared-client fix** | **13.82 MB** | Same scan, after fixing `doProbe()` to reuse one `http.Client`/`Transport` instead of constructing one per request |
+
+The shared-client fix (see "Scanning efficiency" below) cut scan-time
+memory growth by **~73%** — a real, measured optimization, not a
+theoretical one.
+
+## CPU
+
+- CPU time consumed during a 20-URL scan: 0.1875 s (`TotalProcessorTime`
+  delta, `Process` object, before the shared-client fix; not re-measured
+  after, since the fix targets memory/connection-reuse, not CPU).
+- Idle CPU: not separately measured as a percentage (Go's runtime does
+  essentially no work with no requests in flight and no timers firing
+  faster than the heartbeat's 3s interval); the near-zero CPU time
+  accumulated over the idle measurement window above is consistent with
+  near-zero idle usage.
+
+## Shutdown
+
+- Explicit `/api/exit` call to process no longer existing: **167 ms**
+  (`Stopwatch` around the API call + `Process.WaitForExit`).
+- Heartbeat watchdog (no ping ever sent): self-terminates after **~15s**
+  (by design — see `tests/PORTABLE_SECURITY.md`), confirmed via log line
+  and process-count check.
+- Residual processes after either shutdown path: **0** (confirmed via
+  `Get-Process`/`Get-CimInstance` immediately after each test).
+
+## Scan throughput / network requests
+
+- 20 distinct `example.com` paths, default concurrency (5) and per-domain
+  limit (2) from the shared JS engine (unchanged): completed in ~1.0–1.3s
+  across two runs.
+- Bookmark collections of 100/1,000/10,000 entries were **not** generated
+  against real public sites for this round, per instruction not to
+  generate unnecessary public-site load — throughput at that scale is
+  bounded by the same unchanged JS-side concurrency/per-domain limits
+  either distribution option already uses, not by anything specific to
+  the portable backend; a synthetic local-fixture-based measurement at
+  that scale is a reasonable next step if needed, using the existing
+  `tests/fixtures/server.py` pattern rather than public hosts.
+- Repeated requests to identical URLs: already prevented upstream —
+  `runLinkTests`/`testEntries` de-duplicate by URL before dispatching
+  (`uniqueMap` in both `dashboard.js` and `portable-ui/app.js`), and
+  default (non-force) runs skip URLs that already have a stored result.
+- Unnecessary response-body downloads: none — response bodies are never
+  read on either side (browser extension cancels the body; the Go backend
+  never calls anything that reads `resp.Body`).
+
+## Known remaining size/perf contributors, not addressed this round
+
+- Go's `crypto/tls` + `net/http` stacks are the dominant remaining
+  contributors to executable size; removing them isn't viable without
+  dropping HTTPS support entirely (not an option).
+- No attempt was made to reduce reliance on `encoding/json` (used for the
+  minimal local API) — negligible size impact, not worth the complexity
+  of a hand-rolled alternative.
+- Executable packing (UPX or similar) could plausibly get the optimized
+  build under 5MB but is deliberately not used as a default per
+  instruction; would need a separate antivirus-compatibility and
+  startup-overhead evaluation before ever being considered.

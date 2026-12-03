@@ -23,6 +23,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -48,7 +49,14 @@ var (
 	lastHeartbeat time.Time
 	heartbeatMu   sync.Mutex
 	storeMu       sync.Mutex
+	probeSem      = make(chan struct{}, maxConcurrentProbes)
 )
+
+// Server-side concurrency cap, independent of the JS orchestration layer's
+// own (correct) concurrency=5/per-domain=2 limits — this is a backstop so
+// a buggy or compromised frontend talking directly to the API can't fire
+// unbounded concurrent outbound requests, not a throughput tuning knob.
+const maxConcurrentProbes = 8
 
 const heartbeatTimeout = 15 * time.Second
 
@@ -195,42 +203,73 @@ func handleProbe(w http.ResponseWriter, r *http.Request) {
 	if timeoutMs <= 0 || timeoutMs > 30000 {
 		timeoutMs = 10000
 	}
+
+	// Bounded server-side concurrency: block (briefly) rather than queue
+	// unboundedly if already at the cap. A request already waiting more
+	// than the probe's own timeout budget for a free slot gives up rather
+	// than queuing forever.
+	select {
+	case probeSem <- struct{}{}:
+		defer func() { <-probeSem }()
+	case <-time.After(time.Duration(timeoutMs) * time.Millisecond):
+		http.Error(w, "server busy, too many concurrent probes", http.StatusTooManyRequests)
+		return
+	}
+
 	result := doProbe(parsed, req.Method, time.Duration(timeoutMs)*time.Millisecond)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(result)
 }
 
+// Shared across every probe, not constructed per-call: a fresh http.Client
+// (and therefore a fresh connection pool) per request was measured to cost
+// real memory under load (50MB working set after just 20 requests in a
+// short scan, vs a few MB idle) and throws away TCP/TLS connection reuse
+// for the common case of repeated-same-host bookmarks. One shared
+// Transport lets keep-alive actually work; only the per-call timeout
+// still varies, via context rather than the client-level Timeout field.
+var sharedTransport = &http.Transport{
+	MaxIdleConns:        100,
+	MaxIdleConnsPerHost: 10,
+	IdleConnTimeout:     30 * time.Second,
+}
+
+var sharedClient = &http.Client{
+	Transport: sharedTransport,
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("stopped after 10 redirects")
+		}
+		// Unavoidable, justified duplication of the private/internal
+		// address safety rule: this is the one thing JS literally
+		// cannot see ahead of time (where a redirect lands), so it
+		// must be checked here, at the point the redirect is actually
+		// followed. The ORIGINAL url is still filtered by the JS
+		// engine's isExcludedHost() before this endpoint is ever
+		// called at all.
+		if isExcludedHost(req.URL.Hostname()) {
+			return fmt.Errorf("redirect target is a private/internal address, refused")
+		}
+		return nil
+	},
+}
+
 func doProbe(target *url.URL, method string, timeout time.Duration) probeResult {
 	start := time.Now()
-	client := &http.Client{
-		Timeout: timeout,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return fmt.Errorf("stopped after 10 redirects")
-			}
-			// Unavoidable, justified duplication of the private/internal
-			// address safety rule: this is the one thing JS literally
-			// cannot see ahead of time (where a redirect lands), so it
-			// must be checked here, at the point the redirect is actually
-			// followed. The ORIGINAL url is still filtered by the JS
-			// engine's isExcludedHost() before this endpoint is ever
-			// called at all.
-			if isExcludedHost(req.URL.Hostname()) {
-				return fmt.Errorf("redirect target is a private/internal address, refused")
-			}
-			return nil
-		},
-	}
-	req, err := http.NewRequest(method, target.String(), nil)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), nil)
 	if err != nil {
 		return probeResult{Ok: false, Message: err.Error(), ResponseTimeMs: time.Since(start).Milliseconds()}
 	}
-	resp, err := client.Do(req)
+	resp, err := sharedClient.Do(req)
 	elapsed := time.Since(start).Milliseconds()
 	if err != nil {
-		timedOut := false
-		if ue, ok := err.(*url.Error); ok && ue.Timeout() {
-			timedOut = true
+		timedOut := errors.Is(err, context.DeadlineExceeded)
+		if !timedOut {
+			if ue, ok := err.(*url.Error); ok {
+				timedOut = ue.Timeout()
+			}
 		}
 		return probeResult{Ok: false, TimedOut: timedOut, Message: err.Error(), ResponseTimeMs: elapsed}
 	}
@@ -269,22 +308,52 @@ func isExcludedHost(host string) bool {
 }
 
 // --- Storage adapter ----------------------------------------------------
-// Deliberately minimal for this prototype: one JSON file per store, keyed
-// on "url" (the only key the prototype's app.js actually needs — see
-// portable-ui/app.js, which only calls storage.results.*). Not a full
-// re-implementation of every IndexedDB store's distinct keyPath; flagged
-// as a known scope limit, not hidden.
+// One JSON file per store, matching src/storage.js's six IndexedDB object
+// stores and their actual keyPaths — not just "results" as in the first
+// prototype pass. autoIncrement stores (backups, reviewWorkspace) get a
+// Go-side generated integer key when the frontend doesn't supply one,
+// mirroring IndexedDB's own autoIncrement behavior closely enough for
+// what the app actually uses (append + list + clear; neither store is
+// ever read or deleted by individual key in the current UI).
 
-var allowedStores = map[string]bool{
-	"results": true, "flags": true, "backups": true,
-	"settings": true, "reviewWorkspace": true, "manualVerification": true,
+type storeConfig struct {
+	KeyField      string
+	AutoIncrement bool
+}
+
+var storeConfigs = map[string]storeConfig{
+	"results":            {KeyField: "url"},
+	"flags":              {KeyField: "id"},
+	"backups":            {KeyField: "backupId", AutoIncrement: true},
+	"settings":           {KeyField: "key"},
+	"reviewWorkspace":    {KeyField: "id", AutoIncrement: true},
+	"manualVerification": {KeyField: "url"},
 }
 
 func storePath(storeName string) (string, error) {
-	if !allowedStores[storeName] {
+	if _, ok := storeConfigs[storeName]; !ok {
 		return "", fmt.Errorf("unknown store")
 	}
 	return filepath.Join(dataDir, storeName+".json"), nil
+}
+
+// keyMatches compares a record's configured key field against a string key
+// from the frontend, regardless of whether the stored value is a JSON
+// string or number (autoIncrement keys arrive back from getAll() as
+// numbers but are always compared against a string key from the caller).
+func keyMatches(rec map[string]interface{}, keyField, key string) bool {
+	v, ok := rec[keyField]
+	if !ok {
+		return false
+	}
+	switch t := v.(type) {
+	case string:
+		return t == key
+	case float64:
+		return fmt.Sprintf("%v", t) == key || fmt.Sprintf("%.0f", t) == key
+	default:
+		return false
+	}
 }
 
 func loadStore(storeName string) ([]map[string]interface{}, error) {
@@ -327,6 +396,11 @@ func handleStoragePut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+	cfg, ok := storeConfigs[req.Store]
+	if !ok {
+		http.Error(w, "unknown store", http.StatusBadRequest)
+		return
+	}
 	storeMu.Lock()
 	defer storeMu.Unlock()
 	records, err := loadStore(req.Store)
@@ -334,10 +408,21 @@ func handleStoragePut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	key, _ := req.Record["url"].(string)
+	if cfg.AutoIncrement {
+		if _, has := req.Record[cfg.KeyField]; !has {
+			maxKey := 0.0
+			for _, rec := range records {
+				if v, ok := rec[cfg.KeyField].(float64); ok && v > maxKey {
+					maxKey = v
+				}
+			}
+			req.Record[cfg.KeyField] = maxKey + 1
+		}
+	}
+	keyStr := fmt.Sprintf("%v", req.Record[cfg.KeyField])
 	replaced := false
 	for i, rec := range records {
-		if k, _ := rec["url"].(string); key != "" && k == key {
+		if keyMatches(rec, cfg.KeyField, keyStr) {
 			records[i] = req.Record
 			replaced = true
 			break
@@ -350,7 +435,7 @@ func handleStoragePut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, map[string]bool{"ok": true})
+	writeJSON(w, req.Record)
 }
 
 func handleStorageGet(w http.ResponseWriter, r *http.Request) {
@@ -362,6 +447,11 @@ func handleStorageGet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+	cfg, ok := storeConfigs[req.Store]
+	if !ok {
+		http.Error(w, "unknown store", http.StatusBadRequest)
+		return
+	}
 	storeMu.Lock()
 	records, err := loadStore(req.Store)
 	storeMu.Unlock()
@@ -370,7 +460,7 @@ func handleStorageGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, rec := range records {
-		if k, _ := rec["url"].(string); k == req.Key {
+		if keyMatches(rec, cfg.KeyField, req.Key) {
 			writeJSON(w, rec)
 			return
 		}
@@ -405,6 +495,11 @@ func handleStorageDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+	cfg, ok := storeConfigs[req.Store]
+	if !ok {
+		http.Error(w, "unknown store", http.StatusBadRequest)
+		return
+	}
 	storeMu.Lock()
 	defer storeMu.Unlock()
 	records, err := loadStore(req.Store)
@@ -412,9 +507,9 @@ func handleStorageDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	out := records[:0]
+	out := make([]map[string]interface{}, 0, len(records))
 	for _, rec := range records {
-		if k, _ := rec["url"].(string); k != req.Key {
+		if !keyMatches(rec, cfg.KeyField, req.Key) {
 			out = append(out, rec)
 		}
 	}

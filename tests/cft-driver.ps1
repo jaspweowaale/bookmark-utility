@@ -22,6 +22,47 @@
 #   Stop-CftSession -Session $session
 
 $script:CftPath = Join-Path $env:USERPROFILE 'ChromeForTesting\chrome-win64\chrome.exe'
+$script:BkuExePath = 'N:\chromium-bookmark-manager\bookmarkutility.exe'
+
+# SAFETY: the ONLY sanctioned way to launch the portable backend for
+# testing. Always forces BKU_NO_AUTOOPEN=1 in the CHILD PROCESS's own
+# environment block (not the shared $env: of the calling session, which
+# would leak the setting into unrelated commands) — main.go checks this
+# var before ever launching the system's default browser. An incident
+# this session (an early ad-hoc Start-Process call that forgot the guard)
+# is why this wrapper exists: that mistake is now structurally impossible
+# to repeat, because no test code should ever call Start-Process on the
+# exe directly again.
+function Start-BkuBackend {
+  param([string]$ExePath = $script:BkuExePath)
+  $outLog = [System.IO.Path]::GetTempFileName()
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $ExePath
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.CreateNoWindow = $true
+  $psi.EnvironmentVariables['BKU_NO_AUTOOPEN'] = '1'
+  foreach ($key in [System.Environment]::GetEnvironmentVariables().Keys) {
+    if (-not $psi.EnvironmentVariables.ContainsKey($key)) {
+      $psi.EnvironmentVariables[$key] = [System.Environment]::GetEnvironmentVariable($key)
+    }
+  }
+  $proc = [System.Diagnostics.Process]::Start($psi)
+  Start-Sleep -Seconds 2
+  $stdout = $proc.StandardOutput.ReadLineAsync()
+  $firstLine = $null
+  if ($stdout.Wait(3000)) { $firstLine = $stdout.Result }
+  $port = $null
+  if ($firstLine -match 'http://127\.0\.0\.1:(\d+)') { $port = $Matches[1] }
+  return @{ Proc = $proc; Port = $port }
+}
+
+function Stop-BkuBackend {
+  param([Parameter(Mandatory=$true)]$Backend)
+  if ($Backend.Proc -and -not $Backend.Proc.HasExited) {
+    Stop-Process -Id $Backend.Proc.Id -Force -ErrorAction SilentlyContinue
+  }
+}
 
 function Start-CftSession {
   param(

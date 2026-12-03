@@ -54,11 +54,48 @@ let bookmarkEntries = [];
 let resultsByUrl = {};
 let duplicateGroups = [];
 let duplicateCountByUrl = new Map();
+let uiMode = 'simple'; // never persisted — every load starts Simple, same rule as the browser extension
+let simpleDeadOnlyFilter = false;
+let scanStopRequested = false;
+let scanActive = false;
+
+function applyMode() {
+  document.body.dataset.mode = uiMode;
+  el('modeToggle').textContent = uiMode === 'simple' ? 'Switch to Advanced Mode' : 'Switch to Simple Mode';
+  renderResultsTable();
+  renderDuplicates();
+}
+
+el('modeToggle').addEventListener('click', () => {
+  uiMode = uiMode === 'simple' ? 'advanced' : 'simple';
+  applyMode();
+});
+applyMode();
 
 function recomputeDuplicates() {
   duplicateGroups = findDuplicates(bookmarkEntries);
   duplicateCountByUrl = new Map();
   for (const g of duplicateGroups) duplicateCountByUrl.set(g.url, g.entries.length);
+}
+
+function renderDuplicates() {
+  const container = el('duplicatesList');
+  if (!container) return;
+  container.textContent = '';
+  for (const group of duplicateGroups) {
+    const div = document.createElement('div');
+    const h3 = document.createElement('h3');
+    h3.textContent = group.url;
+    div.appendChild(h3);
+    const ul = document.createElement('ul');
+    for (const entry of group.entries) {
+      const li = document.createElement('li');
+      li.textContent = `${entry.path && entry.path.length ? entry.path.join(' / ') + ' / ' : ''}${entry.title}`;
+      ul.appendChild(li);
+    }
+    div.appendChild(ul);
+    container.appendChild(div);
+  }
 }
 
 async function handleImportFile(file) {
@@ -75,9 +112,11 @@ async function handleImportFile(file) {
   recomputeDuplicates();
   el('importSummary').textContent = `Imported ${bookmarkEntries.length} bookmark(s). Your original file was only read, never modified.`;
   el('step-scan').hidden = false;
+  el('step-duplicates').hidden = false;
   el('step-export').hidden = false;
   renderCounters();
   renderResultsTable();
+  renderDuplicates();
 }
 
 function renderCounters() {
@@ -85,10 +124,15 @@ function renderCounters() {
   el('counters').textContent = `Bookmarks: ${bookmarkEntries.length}  Unique URLs: ${uniqueUrls}  Duplicate groups: ${duplicateGroups.length}`;
 }
 
+function getFilteredEntries() {
+  if (uiMode !== 'simple' || !simpleDeadOnlyFilter) return bookmarkEntries;
+  return bookmarkEntries.filter((e) => linktest.isConfirmedBroken(resultsByUrl[e.url]));
+}
+
 function renderResultsTable() {
   const tbody = el('resultsBody');
   tbody.textContent = '';
-  for (const entry of bookmarkEntries) {
+  for (const entry of getFilteredEntries()) {
     const result = resultsByUrl[entry.url] || null;
     const dupCount = duplicateCountByUrl.get(entry.url) || 1;
     const tr = document.createElement('tr');
@@ -111,17 +155,44 @@ function renderResultsTable() {
 
     const tdStatus = document.createElement('td');
     tdStatus.className = `cell-status status-${result ? result.classification : 'untested'}`;
-    const s = simpleStatus(result);
-    const main = document.createElement('div');
-    main.textContent = s.label;
-    tdStatus.appendChild(main);
-    if (s.explain) {
-      const sub = document.createElement('div');
-      sub.className = 'explain';
-      sub.textContent = s.explain;
-      tdStatus.appendChild(sub);
+    if (uiMode === 'simple') {
+      const s = simpleStatus(result);
+      const main = document.createElement('div');
+      main.textContent = s.label;
+      tdStatus.appendChild(main);
+      if (s.explain) {
+        const sub = document.createElement('div');
+        sub.className = 'explain';
+        sub.textContent = s.explain;
+        tdStatus.appendChild(sub);
+      }
+    } else {
+      const main = document.createElement('div');
+      main.textContent = result ? result.classification : 'untested';
+      tdStatus.appendChild(main);
+      if (result && result.errorMessage) {
+        const diag = document.createElement('div');
+        diag.className = 'explain';
+        diag.textContent = result.timedOut ? `Timed out: ${result.errorMessage}` : result.errorMessage;
+        tdStatus.appendChild(diag);
+      }
     }
     tr.appendChild(tdStatus);
+
+    const tdHttp = document.createElement('td');
+    tdHttp.className = 'advanced-only';
+    tdHttp.textContent = result && result.httpStatus != null ? String(result.httpStatus) : '';
+    tr.appendChild(tdHttp);
+
+    const tdMethod = document.createElement('td');
+    tdMethod.className = 'advanced-only';
+    tdMethod.textContent = result ? result.method : '';
+    tr.appendChild(tdMethod);
+
+    const tdTime = document.createElement('td');
+    tdTime.className = 'advanced-only';
+    tdTime.textContent = result && result.responseTimeMs != null ? String(result.responseTimeMs) : '';
+    tr.appendChild(tdTime);
 
     const tdDup = document.createElement('td');
     tdDup.textContent = dupCount > 1 ? `×${dupCount}` : '';
@@ -136,6 +207,7 @@ function updateProgress(done, total) {
 }
 
 async function runScan() {
+  if (scanActive) return;
   const uniqueMap = new Map();
   for (const e of bookmarkEntries) if (e.url && !uniqueMap.has(e.url)) uniqueMap.set(e.url, e);
   const toTest = [...uniqueMap.keys()].filter((u) => !resultsByUrl[u]);
@@ -146,20 +218,39 @@ async function runScan() {
   let done = 0;
   const total = toTest.length;
   updateProgress(done, total);
-  await linktest.runLinkTests(
-    toTest.map((url) => ({ url })),
-    {
-      onResult: (entry, result) => {
-        resultsByUrl[entry.url] = result;
-        storage.results.put(result);
-        done++;
-        updateProgress(done, total);
-        renderResultsTable();
-      },
-      shouldStop: () => false,
-    }
-  );
+  scanActive = true;
+  scanStopRequested = false;
+  el('btnStopScan').hidden = false;
+  el('btnScan').disabled = true;
+  try {
+    await linktest.runLinkTests(
+      toTest.map((url) => ({ url })),
+      {
+        onResult: (entry, result) => {
+          resultsByUrl[entry.url] = result;
+          storage.results.put(result);
+          done++;
+          updateProgress(done, total);
+          renderResultsTable();
+        },
+        // Each already-completed result was persisted via storage.results.put
+        // above as it arrived, not batched at the end — so stopping mid-scan
+        // and re-running later only re-tests whatever didn't finish yet,
+        // same interrupted-scan-recovery guarantee the browser extension has.
+        shouldStop: () => scanStopRequested,
+      }
+    );
+  } finally {
+    scanActive = false;
+    scanStopRequested = false;
+    el('btnStopScan').hidden = true;
+    el('btnScan').disabled = false;
+  }
 }
+
+el('btnStopScan').addEventListener('click', () => {
+  scanStopRequested = true;
+});
 
 function downloadFile(filename, content, mime) {
   const blob = new Blob([content], { type: mime });
@@ -211,5 +302,9 @@ el('importFile').addEventListener('change', (e) => {
   if (file) handleImportFile(file);
 });
 el('btnScan').addEventListener('click', runScan);
+el('simpleDeadOnlyFilter').addEventListener('change', (e) => {
+  simpleDeadOnlyFilter = e.target.checked;
+  renderResultsTable();
+});
 el('btnExportHtml').addEventListener('click', () => exportCleaned('html'));
 el('btnExportJson').addEventListener('click', () => exportCleaned('json'));

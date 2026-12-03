@@ -1,5 +1,71 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-03 fourth pass — optimization + completion)
+
+- **Measured size optimization**: `-ldflags="-s -w" -trimpath` on the Go
+  build: 11,032,064 → 7,608,832 bytes (-31%), plus removes the developer's
+  Windows username from build-path debug metadata (verified present in
+  the unoptimized build, absent in the optimized one — a real privacy
+  fix, not just size). Separate `build-release.ps1` (optimized, what
+  ships) and `build-dev.ps1` (full debug info, for diagnosing bug reports)
+  scripts added.
+- **Found and fixed a real memory issue**: `doProbe()` constructed a new
+  `http.Client`/connection pool on every single request. Measured impact
+  of fixing it (one shared client/transport, reused across all probes):
+  working-set memory during a 20-URL scan dropped from 50.05 MB to
+  13.82 MB (-73%). Functional correctness re-verified unchanged after the
+  fix (same GET-confirmed classifications).
+- **Full performance baseline measured**, not estimated — see
+  `BENCHMARKS.md`: executable size, startup (cold/warm, plus isolating
+  that the first number measured included SMB network-share overhead
+  unrelated to the program itself), idle/scan memory, scan CPU, shutdown
+  time (167ms), residual processes (0).
+- **Bounded server-side concurrency** added to `/api/probe` (semaphore,
+  cap 8) as a backstop independent of the JS orchestration's own
+  concurrency=5/per-domain=2 logic — a buggy or compromised frontend can't
+  fire unbounded concurrent outbound requests through the local API.
+- **Full storage adapter completed**: all six stores (`results`, `flags`,
+  `backups`, `settings`, `reviewWorkspace`, `manualVerification`) now have
+  correct keyPath/autoIncrement semantics in the Go backend, not just
+  `results` as in the first prototype pass. Verified directly: autoIncrement
+  keys assigned correctly (1, 2, ...), string-keyed stores round-trip
+  correctly.
+- **Portable UI gained Simple/Advanced mode** (Simple always the default,
+  never persisted — same rule as the browser extension), a Duplicates view
+  (Advanced-only), raw HTTP/Method/Time columns (Advanced-only), a
+  "Show dead links only" filter (Simple), and **scan cancellation** (Stop
+  Scan button; already-completed results stay persisted, matching the
+  browser extension's interrupted-scan-recovery guarantee).
+- **Solved the recurring confirm()/alert() automation problem at the
+  architecture level**: replaced native `confirm()`/`alert()` in the
+  browser extension's `dashboard.js` with a small custom DOM modal.
+  Trivially scriptable (plain element clicks, no CDP dialog-event
+  wrangling needed — multiple native-dialog automation attempts earlier
+  this session had failed or been unreliable). Also more consistent,
+  non-native-chrome-styled UI across browsers. Verified end-to-end against
+  the real extension: manual remove → backup → recover, and duplicate
+  cleanup, all now confirmed working via real `chrome.bookmarks` calls
+  (previously blocked entirely by the native-dialog automation gap).
+- **Testing environment safety hardened**: `tests/cft-driver.ps1` gained
+  `Start-BkuBackend`/`Stop-BkuBackend`, the only sanctioned way to launch
+  the portable backend for testing — always forces test-mode
+  (`BKU_NO_AUTOOPEN=1`) in the child process's own environment block, so
+  the mistake that caused an earlier incident (a stray tab possibly
+  opened in the real Edge browser) is now structurally impossible to
+  repeat in future test code, not just remembered.
+- **Security re-verified against the final optimized build**, not just
+  the earlier prototype: all auth/Origin checks re-confirmed (401/401/403),
+  no leaked local paths (re-confirmed on the rebuilt binary), heartbeat
+  watchdog's independence from scan state verified by code review
+  (explicitly checked that it cannot fire during a legitimate active scan
+  or brief inactivity). Full results: `tests/PORTABLE_SECURITY.md`.
+- Live network link-testing permission-grant automation: investigated
+  further (plain click, real synthetic click, screenshot verification) —
+  confirmed Chrome for Testing cleanly denies the optional host-permission
+  request (no hang, no visible native prompt) regardless of gesture type;
+  this is a real environmental constraint of the automation target, not a
+  bug, and not solved this round.
+
 ## Unreleased (continued, 2026-12-03 third pass)
 
 - **Rebranded: Bookmark Utility, by Holistic Data.** New application icon

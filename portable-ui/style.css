@@ -20,3 +20,7 @@ td.url, td.title { max-width: 320px; overflow: hidden; text-overflow: ellipsis; 
 .status-skipped, .status-untested { color: #999; }
 .cell-status .explain { font-size: 11px; color: #666; font-weight: normal; margin-top: 2px; }
 button { padding: 5px 10px; cursor: pointer; }
+.mode-toggle { padding: 6px 12px; cursor: pointer; }
+
+body[data-mode="simple"] .advanced-only { display: none !important; }
+body[data-mode="advanced"] .simple-only { display: none !important; }

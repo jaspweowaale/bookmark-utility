@@ -13,6 +13,7 @@
 <body>
 <header>
   <h1>Bookmark Utility — Portable</h1>
+  <button id="modeToggle" class="mode-toggle"></button>
   <button id="btnExit" class="exit-btn">Exit Application</button>
 </header>
 
@@ -29,14 +30,27 @@
   <section id="step-scan" hidden>
     <h2>2. Scan</h2>
     <div class="counters" id="counters"></div>
+    <label class="simple-only"><input type="checkbox" id="simpleDeadOnlyFilter"> Show dead links only</label>
     <button id="btnScan">Scan for Dead Links</button>
+    <button id="btnStopScan" class="advanced-only" hidden>Stop Scan</button>
     <span class="progress" id="progress"></span>
     <table id="resultsTable">
       <thead>
-        <tr><th>Title</th><th>Folder</th><th>URL</th><th>Status</th><th>Dup?</th></tr>
+        <tr>
+          <th>Title</th><th>Folder</th><th>URL</th><th>Status</th>
+          <th class="advanced-only">HTTP</th><th class="advanced-only">Method</th>
+          <th class="advanced-only">Time (ms)</th><th>Dup?</th>
+        </tr>
       </thead>
       <tbody id="resultsBody"></tbody>
     </table>
+  </section>
+
+  <section id="step-duplicates" class="advanced-only" hidden>
+    <h2>Duplicates</h2>
+    <p>Duplicate URLs may exist intentionally in different folders — nothing here is removed
+       automatically. Excluding duplicates on export keeps the first occurrence of each URL.</p>
+    <div id="duplicatesList"></div>
   </section>
 
   <section id="step-export" hidden>

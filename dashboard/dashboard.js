@@ -30,10 +30,56 @@ let testRunActive = false;
 let stopRequested = false;
 let autoRemoveEnabled = false;
 let reviewWorkspaceItems = [];
-let uiMode = 'simple'; // 'simple' | 'advanced' — persisted via storage.settings, defaults to 'simple' for new installs
+let uiMode = 'simple'; // 'simple' | 'advanced' — never persisted; every load/switch-to-Simple resets this
 let simpleDeadOnlyFilter = false;
 
 const el = (id) => document.getElementById(id);
+
+// Custom modal replacing native alert()/confirm(). Two reasons: (1) native
+// dialogs are a real automation obstacle — a synthetic click/keypress
+// cannot reliably accept them via CDP, confirmed repeatedly this session,
+// whereas a plain DOM element is trivially scriptable; (2) consistent,
+// non-blocking-to-the-renderer UI across browsers instead of the OS's own
+// unstylable dialog. Same call-site semantics as before: showAlert()
+// resolves once dismissed, showConfirm() resolves true/false.
+function showAlert(message) {
+  return new Promise((resolve) => {
+    const overlay = el('modalOverlay');
+    el('modalMessage').textContent = message;
+    el('modalCancel').hidden = true;
+    const okBtn = el('modalOk');
+    overlay.hidden = false;
+    okBtn.focus();
+    function onOk() {
+      overlay.hidden = true;
+      okBtn.removeEventListener('click', onOk);
+      resolve();
+    }
+    okBtn.addEventListener('click', onOk);
+  });
+}
+
+function showConfirm(message) {
+  return new Promise((resolve) => {
+    const overlay = el('modalOverlay');
+    el('modalMessage').textContent = message;
+    const cancelBtn = el('modalCancel');
+    const okBtn = el('modalOk');
+    cancelBtn.hidden = false;
+    overlay.hidden = false;
+    okBtn.focus();
+    function cleanup(result) {
+      overlay.hidden = true;
+      okBtn.removeEventListener('click', onOk);
+      cancelBtn.removeEventListener('click', onCancel);
+      resolve(result);
+    }
+    function onOk() { cleanup(true); }
+    function onCancel() { cleanup(false); }
+    okBtn.addEventListener('click', onOk);
+    cancelBtn.addEventListener('click', onCancel);
+  });
+}
 
 async function init() {
   const tree = await bk.getFullTree();
@@ -367,13 +413,13 @@ function updateProgress(done, total) {
 
 async function testEntries(entries, { forceRetest = false } = {}) {
   if (testRunActive) {
-    alert('A test run is already in progress.');
+    await showAlert('A test run is already in progress.');
     return;
   }
   if (entries.length === 0) return;
   const granted = await ensureHostPermission();
   if (!granted) {
-    alert('Host permission was not granted, so link testing cannot run.');
+    await showAlert('Host permission was not granted, so link testing cannot run.');
     return;
   }
 
@@ -384,7 +430,7 @@ async function testEntries(entries, { forceRetest = false } = {}) {
   let toTest = [...uniqueMap.keys()];
   if (!forceRetest) toTest = toTest.filter((u) => !resultsByUrl[u]);
   if (toTest.length === 0) {
-    alert('Nothing to test (everything already has a result — use Retest to force).');
+    await showAlert('Nothing to test (everything already has a result — use Retest to force).');
     return;
   }
 
@@ -452,11 +498,11 @@ async function flagSelected() {
     // the unresolved defect recorded from the 2026-12-02 session. Whatever
     // the original cause was, it should never again be invisible.
     renderResultsTable();
-    alert(`Flagging failed after ${flagged} bookmark(s): ${err.message}`);
+    await showAlert(`Flagging failed after ${flagged} bookmark(s): ${err.message}`);
     return;
   }
   renderResultsTable();
-  alert(`Flagged ${flagged} bookmark(s). (Skipped: not confirmed-broken or already flagged.)`);
+  await showAlert(`Flagged ${flagged} bookmark(s). (Skipped: not confirmed-broken or already flagged.)`);
 }
 
 async function unflagSelected() {
@@ -475,11 +521,11 @@ async function unflagSelected() {
     }
   } catch (err) {
     renderResultsTable();
-    alert(`Unflagging failed after ${unflagged} bookmark(s): ${err.message}`);
+    await showAlert(`Unflagging failed after ${unflagged} bookmark(s): ${err.message}`);
     return;
   }
   renderResultsTable();
-  alert(`Unflagged ${unflagged} bookmark(s).`);
+  await showAlert(`Unflagged ${unflagged} bookmark(s).`);
 }
 
 async function removeEntries(entries, reason) {
@@ -518,14 +564,14 @@ async function removeEntries(entries, reason) {
   renderDuplicates();
   await loadBackupsList();
   if (failures.length > 0) {
-    alert(`${removedIds.size} bookmark(s) removed; ${failures.length} failed (a backup covering all requested items was already created, so recovery is unaffected): ${failures.map((f) => f.error.message).join('; ')}`);
+    await showAlert(`${removedIds.size} bookmark(s) removed; ${failures.length} failed (a backup covering all requested items was already created, so recovery is unaffected): ${failures.map((f) => f.error.message).join('; ')}`);
   }
 }
 
 async function removeSelected() {
   const entries = bookmarkEntries.filter((e) => selectedIds.has(e.id));
   if (entries.length === 0) return;
-  if (!confirm(`Remove ${entries.length} bookmark(s)? A backup will be created first and can be recovered from the Backups tab.`)) return;
+  if (!(await showConfirm(`Remove ${entries.length} bookmark(s)? A backup will be created first and can be recovered from the Backups tab.`))) return;
   await removeEntries(entries, 'manual-remove');
 }
 
@@ -562,12 +608,12 @@ function renderDuplicates() {
     btn.addEventListener('click', async () => {
       const checked = ul.querySelector('input[type="radio"]:checked');
       if (!checked) {
-        alert('Pick which copy to keep first.');
+        await showAlert('Pick which copy to keep first.');
         return;
       }
       const keepId = checked.value;
       const toRemove = group.entries.filter((e) => e.id !== keepId);
-      if (!confirm(`Remove ${toRemove.length} duplicate(s), keeping the selected one?`)) return;
+      if (!(await showConfirm(`Remove ${toRemove.length} duplicate(s), keeping the selected one?`))) return;
       await removeEntries(toRemove, 'duplicate-cleanup');
     });
     div.appendChild(btn);
@@ -630,7 +676,7 @@ async function handleImportFile(file) {
   try {
     items = file.name.toLowerCase().endsWith('.json') ? importexport.parseJsonBackup(text) : importexport.parseNetscapeHtml(text);
   } catch (err) {
-    alert(`Could not parse file: ${err.message}`);
+    await showAlert(`Could not parse file: ${err.message}`);
     return;
   }
   for (const item of items) {
@@ -639,7 +685,7 @@ async function handleImportFile(file) {
   }
   reviewWorkspaceItems = await storage.reviewWorkspace.getAll();
   renderReviewWorkspace();
-  alert(`Imported ${items.length} item(s) into the review workspace. Your live bookmarks were not changed.`);
+  await showAlert(`Imported ${items.length} item(s) into the review workspace. Your live bookmarks were not changed.`);
 }
 
 function renderReviewWorkspace() {
@@ -691,7 +737,7 @@ async function loadBackupsList() {
 }
 
 async function recoverBackup(backup) {
-  if (!confirm(`Recreate ${backup.items.length} bookmark(s) from this backup? Title, URL, parent folder and position are restored on a best-effort basis — Chromium assigns new internal IDs and creation times.`)) return;
+  if (!(await showConfirm(`Recreate ${backup.items.length} bookmark(s) from this backup? Title, URL, parent folder and position are restored on a best-effort basis — Chromium assigns new internal IDs and creation times.`))) return;
   let recovered = 0;
   const failures = [];
   for (const item of backup.items) {
@@ -710,7 +756,7 @@ async function recoverBackup(backup) {
     // not watching DevTools would see a partial recovery with no
     // explanation at all. The backup record itself is untouched by this
     // (still recoverable again), but they should know it was partial.
-    alert(`${recovered} bookmark(s) recovered; ${failures.length} failed: ${failures.map((f) => f.error.message).join('; ')}`);
+    await showAlert(`${recovered} bookmark(s) recovered; ${failures.length} failed: ${failures.map((f) => f.error.message).join('; ')}`);
   }
 }
 
@@ -765,9 +811,9 @@ function wireEvents() {
   });
 
   el('btnTestAll').addEventListener('click', () => testEntries(bookmarkEntries));
-  el('btnTestFolder').addEventListener('click', () => {
+  el('btnTestFolder').addEventListener('click', async () => {
     if (!selectedFolderPath) {
-      alert('Select a folder in the tree first.');
+      await showAlert('Select a folder in the tree first.');
       return;
     }
     testEntries(bookmarkEntries.filter(matchesFolder));

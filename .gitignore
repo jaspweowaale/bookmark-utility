@@ -9,8 +9,11 @@ Thumbs.db
 # Stray logs (e.g. from the optional dev-only fixture server)
 *.log
 
-# Go build output (portable prototype) — built locally, not committed
+# Go build output (portable prototype) — built locally via build-release.ps1
+# / build-dev.ps1, not committed
 /bookmarkutility.exe
+/bookmarkutility-dev.exe
+/bookmarkutility-*.exe
 /bookmark-utility-data/
 /go.sum
 
