@@ -53,6 +53,7 @@ storage.setStorageBackend({
 
 let bookmarkEntries = [];
 let resultsByUrl = {};
+let manualVerificationByUrl = {};
 let duplicateGroups = [];
 let duplicateCountByUrl = new Map();
 let uiMode = 'simple'; // never persisted — every load starts Simple, same rule as the browser extension
@@ -111,6 +112,7 @@ async function handleImportFile(file) {
   }
   bookmarkEntries = items.filter((it) => it.url).map((it, i) => ({ ...it, id: `local-${i}`, isFolder: false }));
   resultsByUrl = await storage.getResultsByUrl();
+  manualVerificationByUrl = await storage.getManualVerificationByUrl();
   recomputeDuplicates();
   el('importSummary').textContent = `Imported ${bookmarkEntries.length} bookmark(s). Your original file was only read, never modified.`;
   el('step-scan').hidden = false;
@@ -200,6 +202,33 @@ function renderResultsTable() {
     tdDup.textContent = dupCount > 1 ? `×${dupCount}` : '';
     tr.appendChild(tdDup);
 
+    const tdManual = document.createElement('td');
+    tdManual.className = 'advanced-only';
+    const manualRecord = manualVerificationByUrl[entry.url] || null;
+    const manualSelect = document.createElement('select');
+    for (const [value, label] of [['unverified', 'Unverified'], ['ok', 'OK'], ['broken', 'Broken']]) {
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = label;
+      if ((manualRecord ? manualRecord.state : 'unverified') === value) opt.selected = true;
+      manualSelect.appendChild(opt);
+    }
+    manualSelect.addEventListener('change', async () => {
+      const record = { url: entry.url, state: manualSelect.value, verifiedAt: Date.now() };
+      await storage.manualVerification.put(record);
+      manualVerificationByUrl[entry.url] = record;
+    });
+    tdManual.appendChild(manualSelect);
+    tr.appendChild(tdManual);
+
+    const tdRetest = document.createElement('td');
+    tdRetest.className = 'advanced-only';
+    const retestBtn = document.createElement('button');
+    retestBtn.textContent = 'Retest';
+    retestBtn.addEventListener('click', () => runScan([entry], { forceRetest: true }));
+    tdRetest.appendChild(retestBtn);
+    tr.appendChild(tdRetest);
+
     tbody.appendChild(tr);
   }
 }
@@ -208,13 +237,19 @@ function updateProgress(done, total) {
   el('progress').textContent = total > 0 ? `${done}/${total} tested` : '';
 }
 
-async function runScan() {
-  if (scanActive) return;
+async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) {
+  if (scanActive) {
+    el('progress').textContent = 'A scan is already in progress.';
+    return;
+  }
   const uniqueMap = new Map();
-  for (const e of bookmarkEntries) if (e.url && !uniqueMap.has(e.url)) uniqueMap.set(e.url, e);
-  const toTest = [...uniqueMap.keys()].filter((u) => !resultsByUrl[u]);
+  for (const e of entries) if (e.url && !uniqueMap.has(e.url)) uniqueMap.set(e.url, e);
+  let toTest = [...uniqueMap.keys()];
+  if (!forceRetest) toTest = toTest.filter((u) => !resultsByUrl[u]);
   if (toTest.length === 0) {
-    el('progress').textContent = 'Nothing to test (everything already has a result).';
+    el('progress').textContent = forceRetest
+      ? 'Nothing to retest.'
+      : 'Nothing to test (everything already has a result -- use Retest to force).';
     return;
   }
   let done = 0;
@@ -303,7 +338,15 @@ el('importFile').addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (file) handleImportFile(file);
 });
-el('btnScan').addEventListener('click', runScan);
+el('btnScan').addEventListener('click', () => runScan());
+el('btnRetestFailed').addEventListener('click', () => {
+  const failedStatuses = new Set(['not-found', 'gone', 'other-error', 'connection-failed']);
+  const entries = bookmarkEntries.filter((e) => {
+    const r = resultsByUrl[e.url];
+    return r && failedStatuses.has(r.classification);
+  });
+  runScan(entries, { forceRetest: true });
+});
 el('simpleDeadOnlyFilter').addEventListener('change', (e) => {
   simpleDeadOnlyFilter = e.target.checked;
   renderResultsTable();

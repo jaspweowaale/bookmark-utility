@@ -97,6 +97,13 @@ export async function getResultsByUrl() {
   return map;
 }
 
+export async function getManualVerificationByUrl() {
+  const all = await manualVerification.getAll();
+  const map = {};
+  for (const m of all) map[m.url] = m;
+  return map;
+}
+
 // `items` is the flat list of {id, parentId, index, title, url} being removed.
 export async function createBackup(items, reason) {
   return backups.put({ createdAt: Date.now(), reason, items });

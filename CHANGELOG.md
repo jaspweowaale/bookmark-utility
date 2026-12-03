@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-03 sixth pass — portable utility feature parity: manual verification + retest)
+
+- **Closed a real feature-parity gap against the original spec (item 5,
+  "individual + bulk retest; manual verification flag, kept separate from
+  automated status")**: the browser add-on already had both; the portable
+  utility had neither, despite the shared `storage.js` adapter and the Go
+  backend's `manualVerification` store already supporting it generically —
+  a pure view-layer gap. Added to `portable-ui/` (`app.js`, `index.html`):
+  a per-row Unverified/OK/Broken manual-verification select (Advanced-only,
+  persisted via a new `storage.getManualVerificationByUrl()` helper
+  mirroring the existing `getResultsByUrl()`), a per-row "Retest" button
+  (individual, forced), and a bulk "Retest Failed" button. `runScan()`
+  generalized to accept an explicit entry list and `{forceRetest}` instead
+  of always operating on every entry and never force-retesting. No changes
+  to `main.go` or any `src/*` engine file — the Go backend's generic
+  storage endpoints already handled this store by name.
+- Verified live via CDP against the real backend: manual-verification
+  value round-trips correctly through the Go backend's JSON storage
+  (set → re-import same file in the same session → read back correctly);
+  individual retest re-ran exactly the one targeted URL; bulk Retest
+  Failed correctly found and re-ran exactly the failed subset. Full unit
+  suite re-run, still 38/38, 0 regressions (the change is additive;
+  `src/storage.js`'s new helper has no existing test harness coverage for
+  IndexedDB-backed code, consistent with how `getResultsByUrl()` itself
+  has never been unit-tested either — verified via the real backend
+  instead, matching this project's established approach for storage-layer
+  behavior).
+
 ## Unreleased (continued, 2026-12-03 fifth pass — large-scale benchmarks, fixture fix, extension benchmark retraction)
 
 - **Large-scale portable backend benchmarks measured against the local

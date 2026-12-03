@@ -33,6 +33,7 @@
     <label class="simple-only"><input type="checkbox" id="simpleDeadOnlyFilter"> Show dead links only</label>
     <button id="btnScan">Scan for Dead Links</button>
     <button id="btnStopScan" class="advanced-only" hidden>Stop Scan</button>
+    <button id="btnRetestFailed" class="advanced-only">Retest Failed</button>
     <span class="progress" id="progress"></span>
     <table id="resultsTable">
       <thead>
@@ -40,6 +41,7 @@
           <th>Title</th><th>Folder</th><th>URL</th><th>Status</th>
           <th class="advanced-only">HTTP</th><th class="advanced-only">Method</th>
           <th class="advanced-only">Time (ms)</th><th>Dup?</th>
+          <th class="advanced-only">Manual</th><th class="advanced-only">Retest</th>
         </tr>
       </thead>
       <tbody id="resultsBody"></tbody>
