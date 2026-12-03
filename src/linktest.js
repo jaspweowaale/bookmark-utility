@@ -1,0 +1,177 @@
+// Link testing engine. Pure w.r.t. bookmarks: this module only ever produces
+// test-result objects. It never calls a bookmark-mutating API — flagging and
+// removal are separate, explicitly user-triggered actions in dashboard.js.
+
+export function safeUrlParse(url) {
+  try {
+    return new URL(url);
+  } catch {
+    return null;
+  }
+}
+
+// Heuristic only: checks the literal hostname/IP written in the URL. A public
+// hostname that *resolves* to a private address, or a redirect that lands on
+// one, cannot be detected this way without DNS visibility the browser doesn't
+// expose to extensions. Document this limitation wherever results are shown.
+export function isExcludedHost(hostname) {
+  const h = (hostname || '').toLowerCase();
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.localhost') || h === '127.0.0.1' || h === '::1') return true;
+  if (h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.lan') || h.endsWith('.home')) return true;
+  if (!h.includes('.')) return true; // bare hostnames ("router", "nas") are almost always internal
+  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (a === 10) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 127) return true;
+  }
+  return false;
+}
+
+export function classify(httpStatus, redirected) {
+  if (httpStatus === 404) return 'not-found';
+  if (httpStatus === 410) return 'gone';
+  if (httpStatus >= 200 && httpStatus < 300) return redirected ? 'redirected' : 'working';
+  if (httpStatus >= 300 && httpStatus < 400) return 'redirected';
+  if (httpStatus >= 400) return 'other-error';
+  return 'other-error';
+}
+
+async function fetchOnce(url, method, timeoutMs) {
+  const start = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, {
+      method,
+      redirect: 'follow',
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (resp.body) {
+      try { resp.body.cancel(); } catch { /* best-effort: avoid downloading the body */ }
+    }
+    const elapsed = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - start);
+    return { ok: true, status: resp.status, finalUrl: resp.url || url, redirected: resp.redirected, responseTimeMs: elapsed };
+  } catch (err) {
+    const elapsed = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - start);
+    return {
+      ok: false,
+      timedOut: err && err.name === 'AbortError',
+      message: err && err.message ? err.message : String(err),
+      responseTimeMs: elapsed,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function testOneUrl(url, { timeoutMs = 10000 } = {}) {
+  const timestamp = new Date().toISOString();
+  const parsed = safeUrlParse(url);
+  if (!parsed || !/^https?:$/.test(parsed.protocol)) {
+    return { url, timestamp, method: 'none', classification: 'skipped', skipReason: 'unsupported-scheme', httpStatus: null };
+  }
+  if (isExcludedHost(parsed.hostname)) {
+    return { url, timestamp, method: 'none', classification: 'skipped', skipReason: 'private-or-internal', httpStatus: null };
+  }
+
+  let r = await fetchOnce(url, 'HEAD', timeoutMs);
+  let method = 'HEAD';
+
+  if (!r.ok || r.status === 405 || r.status === 501 || r.status === 404 || r.status === 410) {
+    r = await fetchOnce(url, 'GET', timeoutMs);
+    method = 'GET';
+  }
+
+  if (!r.ok) {
+    return {
+      url,
+      timestamp,
+      method,
+      classification: 'connection-failed',
+      httpStatus: null,
+      errorMessage: r.message,
+      timedOut: !!r.timedOut,
+      responseTimeMs: r.responseTimeMs,
+    };
+  }
+
+  // classification can only be 'not-found'/'gone' here if `r` came from the
+  // GET fallback above (HEAD never reaches this point with those statuses
+  // without having triggered the GET re-check), so method === 'GET' doubles
+  // as the "confirmed via GET" signal for isConfirmedBroken() below.
+  const classification = classify(r.status, r.redirected);
+  return {
+    url,
+    timestamp,
+    method,
+    classification,
+    httpStatus: r.status,
+    finalUrl: r.finalUrl,
+    redirected: r.redirected,
+    responseTimeMs: r.responseTimeMs,
+  };
+}
+
+export function isConfirmedBroken(result) {
+  return !!result && (result.classification === 'not-found' || result.classification === 'gone') && result.method === 'GET';
+}
+
+// entries: [{ url, ... }]. onResult(entry, result) is called as each completes.
+// shouldStop() is polled between dispatches so callers can cancel a run.
+export function runLinkTests(entries, { concurrency = 5, perDomainLimit = 2, timeoutMs = 10000, onResult = () => {}, shouldStop = () => false } = {}) {
+  return new Promise((resolve) => {
+    const queue = entries.slice();
+    const hostActive = new Map();
+    let active = 0;
+    let stopped = false;
+
+    function hostOf(url) {
+      const p = safeUrlParse(url);
+      return p ? p.hostname : '';
+    }
+
+    function pump() {
+      if (stopped) return;
+      if (shouldStop()) {
+        stopped = true;
+        if (active === 0) resolve();
+        return;
+      }
+      while (active < concurrency) {
+        let chosenIdx = -1;
+        for (let i = 0; i < queue.length; i++) {
+          const h = hostOf(queue[i].url);
+          if ((hostActive.get(h) || 0) < perDomainLimit) {
+            chosenIdx = i;
+            break;
+          }
+        }
+        if (chosenIdx === -1) break;
+        const entry = queue.splice(chosenIdx, 1)[0];
+        const h = hostOf(entry.url);
+        hostActive.set(h, (hostActive.get(h) || 0) + 1);
+        active++;
+        testOneUrl(entry.url, { timeoutMs })
+          .then((result) => {
+            onResult(entry, result);
+          })
+          .finally(() => {
+            hostActive.set(h, (hostActive.get(h) || 0) - 1);
+            active--;
+            pump();
+          });
+      }
+      if (queue.length === 0 && active === 0) resolve();
+    }
+
+    pump();
+  });
+}

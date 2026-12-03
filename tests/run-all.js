@@ -1,0 +1,8 @@
+import './unit/bookmarks.test.js';
+import './unit/duplicates.test.js';
+import './unit/importexport.test.js';
+import './unit/linktest.test.js';
+import './unit/simplelabels.test.js';
+import { report } from './harness.js';
+
+report();

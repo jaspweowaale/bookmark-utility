@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Bookmark Duplicate & Dead Link Finder",
+  "version": "0.1.0",
+  "description": "Finds duplicate bookmarks and dead links (404/410). Fully local, no telemetry, no external services.",
+  "permissions": ["bookmarks"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

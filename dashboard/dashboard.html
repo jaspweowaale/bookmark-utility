@@ -1,0 +1,106 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Bookmark Duplicate & Dead Link Finder</title>
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+<header>
+  <h1>Bookmark Duplicate &amp; Dead Link Finder</h1>
+  <div id="counters" class="counters"></div>
+  <button id="modeToggle" class="mode-toggle"></button>
+</header>
+
+<nav class="tabs">
+  <button class="tab-btn active" data-tab="results">Results</button>
+  <button class="tab-btn advanced-only" data-tab="duplicates">Duplicates</button>
+  <button class="tab-btn advanced-only" data-tab="importexport">Import / Export</button>
+  <button class="tab-btn advanced-only" data-tab="backups">Backups &amp; Settings</button>
+</nav>
+
+<div id="liveNotice" class="notice" hidden>
+  Testing is running. Keep this tab open — testing stops if it's closed, but completed results are saved, so reopening and resuming will not re-test URLs already done.
+</div>
+
+<main>
+  <section id="tab-results" class="tab-panel active">
+    <div class="layout">
+      <aside id="folderTree" class="folder-tree"></aside>
+      <div class="results-area">
+        <div class="toolbar">
+          <input id="search" type="search" placeholder="Search title or URL">
+          <select id="statusFilter" multiple size="1" class="advanced-only"></select>
+          <label class="simple-only"><input type="checkbox" id="simpleDeadOnlyFilter"> Show dead links only</label>
+          <button id="btnTestAll">Test All</button>
+          <button id="btnTestFolder">Test Selected Folder</button>
+          <button id="btnTestSelected" class="advanced-only">Test Selected</button>
+          <button id="btnRetestFailed" class="advanced-only">Retest Failed</button>
+          <button id="btnOpenSelected" class="advanced-only">Open Selected for Manual Check</button>
+          <button id="btnFlagSelected" class="advanced-only">Flag Confirmed-Broken Selected</button>
+          <button id="btnUnflagSelected" class="advanced-only">Unflag Selected</button>
+          <button id="btnRemoveSelected" class="advanced-only">Remove Selected</button>
+          <span id="progress" class="progress"></span>
+        </div>
+        <table id="resultsTable">
+          <thead>
+            <tr>
+              <th class="advanced-only"><input type="checkbox" id="selectAll"></th>
+              <th>Title</th>
+              <th>Folder</th>
+              <th>URL</th>
+              <th>Status</th>
+              <th class="advanced-only">HTTP</th>
+              <th class="advanced-only">Method</th>
+              <th class="advanced-only">Time (ms)</th>
+              <th class="advanced-only">Tested</th>
+              <th class="advanced-only">Dup?</th>
+              <th class="advanced-only">Manual check</th>
+            </tr>
+          </thead>
+          <tbody id="resultsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-duplicates" class="tab-panel">
+    <p>Duplicate URLs may exist intentionally in different folders. Nothing here is removed automatically — pick which copy (or copies) to keep per group.</p>
+    <div id="duplicatesList"></div>
+  </section>
+
+  <section id="tab-importexport" class="tab-panel">
+    <div class="ie-column">
+      <h2>Export</h2>
+      <p>Exports current filtered/selected results from the Results tab, or the full live snapshot below. Imported items are never written back to your real bookmarks.</p>
+      <label><input type="checkbox" id="exportExcludeBroken"> Exclude confirmed-broken (404/410)</label>
+      <label><input type="checkbox" id="exportExcludeDuplicates"> Exclude duplicates (keep first occurrence only)</label>
+      <div>
+        <button id="btnExportHtmlAll">Export All as HTML</button>
+        <button id="btnExportJsonAll">Export All as JSON</button>
+        <button id="btnExportHtmlFiltered">Export Filtered/Selected as HTML</button>
+        <button id="btnExportJsonFiltered">Export Filtered/Selected as JSON</button>
+      </div>
+    </div>
+    <div class="ie-column">
+      <h2>Import</h2>
+      <p>Loads a Netscape HTML bookmark file or this app's JSON backup into a separate review workspace below. Your live bookmarks are not touched.</p>
+      <input type="file" id="importFile" accept=".html,.htm,.json">
+      <div id="reviewWorkspace"></div>
+    </div>
+  </section>
+
+  <section id="tab-backups" class="tab-panel">
+    <h2>Settings</h2>
+    <label><input type="checkbox" id="autoRemoveToggle"> Automatically remove confirmed-broken (404/410) bookmarks after testing completes (off by default)</label>
+    <p class="scan-defaults-note">Scan behavior is not yet configurable: up to 5 links are checked at once, at most 2 at a time per site, and each check times out after 10 seconds. A 404/410 or other failure is always re-checked with a full page load before being treated as dead. Configurable scan settings are a potential future enhancement, not built yet.</p>
+
+    <h2>Backups</h2>
+    <p>A backup is taken automatically before any removal. Recovery restores title, URL, parent folder and position — Chromium assigns a new internal ID and creation time to the recreated bookmark, so this is structural/functional recovery, not byte-identical restoration.</p>
+    <div id="backupsList"></div>
+  </section>
+</main>
+
+<script type="module" src="dashboard.js"></script>
+</body>
+</html>

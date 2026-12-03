@@ -1,0 +1,88 @@
+const DB_NAME = 'bookmark-manager';
+const DB_VERSION = 1;
+const STORE_NAMES = ['results', 'flags', 'backups', 'settings', 'reviewWorkspace', 'manualVerification'];
+
+let dbPromise = null;
+
+function openDb() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('results')) db.createObjectStore('results', { keyPath: 'url' });
+      if (!db.objectStoreNames.contains('flags')) db.createObjectStore('flags', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('backups')) db.createObjectStore('backups', { keyPath: 'backupId', autoIncrement: true });
+      if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('reviewWorkspace')) db.createObjectStore('reviewWorkspace', { keyPath: 'id', autoIncrement: true });
+      if (!db.objectStoreNames.contains('manualVerification')) db.createObjectStore('manualVerification', { keyPath: 'url' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbPromise;
+}
+
+function reqToPromise(req) {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function withStore(storeName, mode, fn) {
+  const db = await openDb();
+  const t = db.transaction(storeName, mode);
+  const store = t.objectStore(storeName);
+  const result = await fn(store);
+  return new Promise((resolve, reject) => {
+    t.oncomplete = () => resolve(result);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error);
+  });
+}
+
+function makeStoreApi(storeName) {
+  return {
+    put: (record) => withStore(storeName, 'readwrite', (s) => reqToPromise(s.put(record))),
+    get: (key) => withStore(storeName, 'readonly', (s) => reqToPromise(s.get(key))),
+    getAll: () => withStore(storeName, 'readonly', (s) => reqToPromise(s.getAll())),
+    delete: (key) => withStore(storeName, 'readwrite', (s) => reqToPromise(s.delete(key))),
+    clear: () => withStore(storeName, 'readwrite', (s) => reqToPromise(s.clear())),
+  };
+}
+
+export const results = makeStoreApi('results');
+export const flags = makeStoreApi('flags');
+export const backups = makeStoreApi('backups');
+export const settings = makeStoreApi('settings');
+export const reviewWorkspace = makeStoreApi('reviewWorkspace');
+export const manualVerification = makeStoreApi('manualVerification');
+
+export async function getSetting(key, defaultValue) {
+  const rec = await settings.get(key);
+  return rec ? rec.value : defaultValue;
+}
+
+export async function setSetting(key, value) {
+  return settings.put({ key, value });
+}
+
+export async function getResultsByUrl() {
+  const all = await results.getAll();
+  const map = {};
+  for (const r of all) map[r.url] = r;
+  return map;
+}
+
+// `items` is the flat list of {id, parentId, index, title, url} being removed.
+export async function createBackup(items, reason) {
+  return backups.put({ createdAt: Date.now(), reason, items });
+}
+
+export async function clearDbForTests() {
+  for (const name of STORE_NAMES) {
+    // eslint-disable-next-line no-await-in-loop
+    await makeStoreApi(name).clear();
+  }
+}

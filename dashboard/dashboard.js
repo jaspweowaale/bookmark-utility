@@ -1,0 +1,817 @@
+import * as bk from '../src/bookmarks.js';
+import { findDuplicates } from '../src/duplicates.js';
+import * as linktest from '../src/linktest.js';
+import * as storage from '../src/storage.js';
+import * as importexport from '../src/importexport.js';
+import { simpleStatus } from '../src/simplelabels.js';
+
+const STATUS_LABELS = {
+  working: 'Working',
+  redirected: 'Redirected',
+  'not-found': 'Not Found (404)',
+  gone: 'Gone (410)',
+  'other-error': 'Other Error',
+  'connection-failed': 'Connection Failed',
+  skipped: 'Skipped',
+  untested: 'Untested',
+};
+
+let flatEntries = [];
+let bookmarkEntries = [];
+let resultsByUrl = {};
+let manualVerificationByUrl = {};
+let duplicateGroups = [];
+let duplicateCountByUrl = new Map();
+let selectedFolderPath = null; // array of folder titles, or null for "all"
+let selectedIds = new Set();
+let searchText = '';
+let statusFilterSet = new Set();
+let testRunActive = false;
+let stopRequested = false;
+let autoRemoveEnabled = false;
+let reviewWorkspaceItems = [];
+let uiMode = 'simple'; // 'simple' | 'advanced' — persisted via storage.settings, defaults to 'simple' for new installs
+let simpleDeadOnlyFilter = false;
+
+const el = (id) => document.getElementById(id);
+
+async function init() {
+  const tree = await bk.getFullTree();
+  flatEntries = bk.flatten(tree);
+  bookmarkEntries = flatEntries.filter((e) => !e.isFolder && e.url);
+
+  resultsByUrl = await storage.getResultsByUrl();
+  const manualAll = await storage.manualVerification.getAll();
+  manualVerificationByUrl = {};
+  for (const m of manualAll) manualVerificationByUrl[m.url] = m;
+
+  recomputeDuplicates();
+  // Neither of these is read from storage on load, by design: every start
+  // of the application is Simple mode with auto-remove off, never a
+  // restored prior choice. See applyMode() for why resetting lives there
+  // rather than only here.
+  autoRemoveEnabled = false;
+  uiMode = 'simple';
+
+  reviewWorkspaceItems = await storage.reviewWorkspace.getAll();
+
+  applyMode();
+  renderFolderTree();
+  renderStatusFilterOptions();
+  renderCounters();
+  renderResultsTable();
+  renderDuplicates();
+  renderReviewWorkspace();
+  await loadBackupsList();
+  wireEvents();
+}
+
+/* ---------------- Mode (Simple/Advanced) ---------------- */
+
+function activateTab(tabName) {
+  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
+  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tabName}`));
+}
+
+function applyMode() {
+  document.body.dataset.mode = uiMode;
+  el('modeToggle').textContent = uiMode === 'simple' ? 'Switch to Advanced Mode' : 'Switch to Simple Mode';
+  // Advanced-only tabs (Duplicates, Import/Export, Backups & Settings) are
+  // hidden by CSS in Simple mode, but if one was already active when the
+  // user switches, force back to Results so nothing hidden stays "active".
+  const activeBtn = document.querySelector('.tab-btn.active');
+  if (uiMode === 'simple' && activeBtn && activeBtn.classList.contains('advanced-only')) {
+    activateTab('results');
+  }
+  // Entering Simple mode resets auto-remove to OFF — a real reset of the
+  // value itself, not just gating it (maybeAutoRemove/removeEntries/
+  // flagSelected/unflagSelected still also gate on live uiMode as a second,
+  // independent layer at the actual mutation point). Runs here, not only in
+  // init(), so this one place covers both "fresh load" (uiMode is always
+  // 'simple' at init) and "switched to Simple mid-session". Synchronous —
+  // no `await` before or after this assignment in the only caller that
+  // changes mode (the click handler below) — so no in-flight scan result
+  // can observe a half-applied state; it sees either the old value or this
+  // one, never a mix (JS run-to-completion).
+  if (uiMode === 'simple') {
+    autoRemoveEnabled = false;
+    el('autoRemoveToggle').checked = false;
+  }
+}
+
+function recomputeDuplicates() {
+  duplicateGroups = findDuplicates(bookmarkEntries);
+  duplicateCountByUrl = new Map();
+  for (const g of duplicateGroups) duplicateCountByUrl.set(g.url, g.entries.length);
+}
+
+/* ---------------- Folder tree ---------------- */
+
+function renderFolderTree() {
+  const container = el('folderTree');
+  container.textContent = '';
+  const allDiv = document.createElement('div');
+  allDiv.textContent = 'All folders';
+  if (!selectedFolderPath) allDiv.classList.add('selected');
+  allDiv.addEventListener('click', () => selectFolder(null));
+  container.appendChild(allDiv);
+
+  for (const f of flatEntries.filter((e) => e.isFolder)) {
+    const div = document.createElement('div');
+    div.style.paddingLeft = `${f.path.length * 12 + 4}px`;
+    div.textContent = f.title || '(untitled folder)';
+    const fullPath = f.path.concat([f.title]);
+    if (selectedFolderPath && pathsEqual(selectedFolderPath, fullPath)) div.classList.add('selected');
+    div.addEventListener('click', () => selectFolder(fullPath));
+    container.appendChild(div);
+  }
+}
+
+function pathsEqual(a, b) {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+function selectFolder(path) {
+  selectedFolderPath = path;
+  renderFolderTree();
+  renderResultsTable();
+}
+
+function matchesFolder(entry) {
+  if (!selectedFolderPath) return true;
+  if (entry.path.length < selectedFolderPath.length) return false;
+  for (let i = 0; i < selectedFolderPath.length; i++) {
+    if (entry.path[i] !== selectedFolderPath[i]) return false;
+  }
+  return true;
+}
+
+/* ---------------- Counters / filters ---------------- */
+
+function renderCounters() {
+  const container = el('counters');
+  container.textContent = '';
+  const uniqueUrls = new Set(bookmarkEntries.map((e) => e.url)).size;
+  const totalFolders = flatEntries.filter((e) => e.isFolder).length;
+  const stats = [
+    ['Bookmarks', bookmarkEntries.length],
+    ['Folders', totalFolders],
+    ['Unique URLs', uniqueUrls],
+    ['Duplicate groups', duplicateGroups.length],
+  ];
+  for (const [label, value] of stats) {
+    const span = document.createElement('span');
+    span.textContent = `${label}: ${value}`;
+    container.appendChild(span);
+  }
+}
+
+function renderStatusFilterOptions() {
+  const select = el('statusFilter');
+  select.textContent = '';
+  select.size = Object.keys(STATUS_LABELS).length;
+  for (const [key, label] of Object.entries(STATUS_LABELS)) {
+    const opt = document.createElement('option');
+    opt.value = key;
+    opt.textContent = label;
+    select.appendChild(opt);
+  }
+}
+
+function effectiveStatus(url) {
+  const r = resultsByUrl[url];
+  return r ? r.classification : 'untested';
+}
+
+function getRows() {
+  return bookmarkEntries.map((entry) => ({
+    entry,
+    result: resultsByUrl[entry.url] || null,
+    dupCount: duplicateCountByUrl.get(entry.url) || 1,
+    manual: manualVerificationByUrl[entry.url] || null,
+  }));
+}
+
+function getFilteredRows() {
+  const q = searchText.trim().toLowerCase();
+  return getRows().filter((row) => {
+    if (!matchesFolder(row.entry)) return false;
+    if (uiMode === 'simple') {
+      // Simple mode's "dead only" filter reuses isConfirmedBroken directly
+      // rather than matching against raw classification strings, so it can
+      // never drift from the one definition of "confirmed dead".
+      if (simpleDeadOnlyFilter && !linktest.isConfirmedBroken(row.result)) return false;
+    } else if (statusFilterSet.size > 0 && !statusFilterSet.has(effectiveStatus(row.entry.url))) {
+      return false;
+    }
+    if (q && !(row.entry.title.toLowerCase().includes(q) || row.entry.url.toLowerCase().includes(q))) return false;
+    return true;
+  });
+}
+
+/* ---------------- Results table ---------------- */
+
+function renderResultsTable() {
+  const tbody = el('resultsBody');
+  tbody.textContent = '';
+  for (const row of getFilteredRows()) {
+    tbody.appendChild(buildRow(row));
+  }
+}
+
+function buildRow(row) {
+  const { entry, result, dupCount, manual } = row;
+  const tr = document.createElement('tr');
+  tr.dataset.id = entry.id;
+  tr.dataset.url = entry.url;
+
+  const tdCheck = document.createElement('td');
+  tdCheck.className = 'advanced-only';
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.checked = selectedIds.has(entry.id);
+  checkbox.addEventListener('change', () => {
+    if (checkbox.checked) selectedIds.add(entry.id);
+    else selectedIds.delete(entry.id);
+  });
+  tdCheck.appendChild(checkbox);
+  tr.appendChild(tdCheck);
+
+  const tdTitle = document.createElement('td');
+  tdTitle.className = 'title';
+  tdTitle.textContent = entry.title;
+  tdTitle.title = entry.title;
+  tr.appendChild(tdTitle);
+
+  const tdFolder = document.createElement('td');
+  tdFolder.textContent = bk.folderPathString(entry);
+  tr.appendChild(tdFolder);
+
+  const tdUrl = document.createElement('td');
+  tdUrl.className = 'url';
+  tdUrl.textContent = entry.url;
+  tdUrl.title = entry.url;
+  tr.appendChild(tdUrl);
+
+  const tdStatus = document.createElement('td');
+  tdStatus.className = `cell-status status-${result ? result.classification : 'untested'}`;
+  renderStatusCellContent(tdStatus, result);
+  tr.appendChild(tdStatus);
+
+  const tdHttp = document.createElement('td');
+  tdHttp.className = 'cell-http advanced-only';
+  tdHttp.textContent = result && result.httpStatus != null ? String(result.httpStatus) : '';
+  tr.appendChild(tdHttp);
+
+  const tdMethod = document.createElement('td');
+  tdMethod.className = 'cell-method advanced-only';
+  tdMethod.textContent = result ? result.method : '';
+  tr.appendChild(tdMethod);
+
+  const tdTime = document.createElement('td');
+  tdTime.className = 'cell-time advanced-only';
+  tdTime.textContent = result && result.responseTimeMs != null ? String(result.responseTimeMs) : '';
+  tr.appendChild(tdTime);
+
+  const tdTested = document.createElement('td');
+  tdTested.className = 'cell-tested advanced-only';
+  tdTested.textContent = result ? new Date(result.timestamp).toLocaleString() : '';
+  tr.appendChild(tdTested);
+
+  const tdDup = document.createElement('td');
+  tdDup.className = 'advanced-only';
+  tdDup.textContent = dupCount > 1 ? `×${dupCount}` : '';
+  tr.appendChild(tdDup);
+
+  const tdManual = document.createElement('td');
+  tdManual.className = 'advanced-only';
+  const select = document.createElement('select');
+  for (const [value, label] of [['unverified', 'Unverified'], ['ok', 'OK'], ['broken', 'Broken']]) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    if ((manual ? manual.state : 'unverified') === value) opt.selected = true;
+    select.appendChild(opt);
+  }
+  select.addEventListener('change', async () => {
+    const record = { url: entry.url, state: select.value, verifiedAt: Date.now() };
+    await storage.manualVerification.put(record);
+    manualVerificationByUrl[entry.url] = record;
+  });
+  tdManual.appendChild(select);
+  tr.appendChild(tdManual);
+
+  return tr;
+}
+
+// Renders the Status cell's content for the current mode. Simple mode shows
+// only the plain-language label (see src/simplelabels.js) plus an optional
+// non-technical explanation. Advanced mode shows the precise classification
+// and, when present, the already-captured diagnostic detail (error message/
+// timeout) that linktest.js records but no UI surfaced before — no new
+// engine logic, just displaying data that already existed.
+function renderStatusCellContent(td, result) {
+  td.textContent = '';
+  if (uiMode === 'simple') {
+    const s = simpleStatus(result);
+    const main = document.createElement('div');
+    main.textContent = s.label;
+    td.appendChild(main);
+    if (s.explain) {
+      const sub = document.createElement('div');
+      sub.className = 'explain';
+      sub.textContent = s.explain;
+      td.appendChild(sub);
+    }
+    return;
+  }
+  const main = document.createElement('div');
+  main.textContent = STATUS_LABELS[result ? result.classification : 'untested'];
+  td.appendChild(main);
+  if (result && result.errorMessage) {
+    const diag = document.createElement('div');
+    diag.className = 'explain';
+    diag.textContent = result.timedOut ? `Timed out: ${result.errorMessage}` : result.errorMessage;
+    td.appendChild(diag);
+  }
+}
+
+function updateRowDisplay(url) {
+  for (const tr of el('resultsBody').children) {
+    if (tr.dataset.url !== url) continue;
+    const result = resultsByUrl[url];
+    const statusCell = tr.querySelector('.cell-status');
+    statusCell.className = `cell-status status-${result ? result.classification : 'untested'}`;
+    renderStatusCellContent(statusCell, result);
+    tr.querySelector('.cell-http').textContent = result && result.httpStatus != null ? String(result.httpStatus) : '';
+    tr.querySelector('.cell-method').textContent = result ? result.method : '';
+    tr.querySelector('.cell-time').textContent = result && result.responseTimeMs != null ? String(result.responseTimeMs) : '';
+    tr.querySelector('.cell-tested').textContent = result ? new Date(result.timestamp).toLocaleString() : '';
+  }
+}
+
+/* ---------------- Testing ---------------- */
+
+function ensureHostPermission() {
+  return new Promise((resolve) => {
+    chrome.permissions.contains({ origins: ['http://*/*', 'https://*/*'] }, (has) => {
+      if (has) return resolve(true);
+      chrome.permissions.request({ origins: ['http://*/*', 'https://*/*'] }, (granted) => resolve(granted));
+    });
+  });
+}
+
+function updateProgress(done, total) {
+  el('progress').textContent = total > 0 ? `${done}/${total} tested` : '';
+}
+
+async function testEntries(entries, { forceRetest = false } = {}) {
+  if (testRunActive) {
+    alert('A test run is already in progress.');
+    return;
+  }
+  if (entries.length === 0) return;
+  const granted = await ensureHostPermission();
+  if (!granted) {
+    alert('Host permission was not granted, so link testing cannot run.');
+    return;
+  }
+
+  const uniqueMap = new Map();
+  for (const e of entries) {
+    if (e.url && !uniqueMap.has(e.url)) uniqueMap.set(e.url, e);
+  }
+  let toTest = [...uniqueMap.keys()];
+  if (!forceRetest) toTest = toTest.filter((u) => !resultsByUrl[u]);
+  if (toTest.length === 0) {
+    alert('Nothing to test (everything already has a result — use Retest to force).');
+    return;
+  }
+
+  testRunActive = true;
+  stopRequested = false;
+  el('liveNotice').hidden = false;
+  let done = 0;
+  const total = toTest.length;
+  updateProgress(done, total);
+
+  await linktest.runLinkTests(
+    toTest.map((url) => ({ url })),
+    {
+      onResult: (entry, result) => {
+        resultsByUrl[entry.url] = result;
+        storage.results.put(result);
+        done++;
+        updateProgress(done, total);
+        updateRowDisplay(entry.url);
+        maybeAutoRemove(entry.url, result);
+      },
+      shouldStop: () => stopRequested,
+    }
+  );
+
+  testRunActive = false;
+  el('liveNotice').hidden = true;
+}
+
+async function maybeAutoRemove(url, result) {
+  // Reads the live `uiMode`, not a value captured when the scan started.
+  // If a scan began in Advanced mode with auto-remove on and the user
+  // switches to Simple mode while it's still running, results that land
+  // after the switch must not auto-remove — Simple mode must never
+  // automatically modify or delete bookmarks, under any setting.
+  if (uiMode === 'simple') return;
+  if (!autoRemoveEnabled || !linktest.isConfirmedBroken(result)) return;
+  const matches = bookmarkEntries.filter((e) => e.url === url);
+  if (matches.length === 0) return;
+  await removeEntries(matches, 'auto-remove-confirmed-broken');
+}
+
+/* ---------------- Flag / unflag / remove ---------------- */
+
+async function flagSelected() {
+  // Logic-level guard, not just a hidden button: Simple mode must never
+  // modify a bookmark even if this were reached by something other than a
+  // click on the (CSS-hidden) Advanced-only button.
+  if (uiMode === 'simple') return;
+  const entries = bookmarkEntries.filter((e) => selectedIds.has(e.id));
+  let flagged = 0;
+  try {
+    for (const e of entries) {
+      const result = resultsByUrl[e.url];
+      if (!linktest.isConfirmedBroken(result) || bk.isFlagged(e.title)) continue;
+      const newTitle = bk.flaggedTitle(result.classification, e.title);
+      await bk.updateTitle(e.id, newTitle);
+      await storage.flags.put({ id: e.id, originalTitle: e.title, classification: result.classification, flaggedAt: Date.now() });
+      e.title = newTitle;
+      flagged++;
+    }
+  } catch (err) {
+    // Previously a failure here (e.g. a rejected chrome.bookmarks.update
+    // call) was silent: no title change and no alert, which is exactly
+    // the unresolved defect recorded from the 2026-12-02 session. Whatever
+    // the original cause was, it should never again be invisible.
+    renderResultsTable();
+    alert(`Flagging failed after ${flagged} bookmark(s): ${err.message}`);
+    return;
+  }
+  renderResultsTable();
+  alert(`Flagged ${flagged} bookmark(s). (Skipped: not confirmed-broken or already flagged.)`);
+}
+
+async function unflagSelected() {
+  // Same logic-level guard as flagSelected() above.
+  if (uiMode === 'simple') return;
+  const entries = bookmarkEntries.filter((e) => selectedIds.has(e.id));
+  let unflagged = 0;
+  try {
+    for (const e of entries) {
+      const flagRecord = await storage.flags.get(e.id);
+      if (!flagRecord) continue;
+      await bk.updateTitle(e.id, flagRecord.originalTitle);
+      await storage.flags.delete(e.id);
+      e.title = flagRecord.originalTitle;
+      unflagged++;
+    }
+  } catch (err) {
+    renderResultsTable();
+    alert(`Unflagging failed after ${unflagged} bookmark(s): ${err.message}`);
+    return;
+  }
+  renderResultsTable();
+  alert(`Unflagged ${unflagged} bookmark(s).`);
+}
+
+async function removeEntries(entries, reason) {
+  // Hard backstop at the actual mutation point, not just a hidden button:
+  // every removal path (manual, duplicate-cleanup, auto-remove) funnels
+  // through here, so gating here means Simple mode can never delete a
+  // bookmark regardless of which caller reached this function.
+  if (uiMode === 'simple') return;
+  if (entries.length === 0) return;
+  const items = entries.map((e) => ({ id: e.id, parentId: e.parentId, index: e.index, title: e.title, url: e.url }));
+  await storage.createBackup(items, reason);
+  // Each removal is isolated: if one chrome.bookmarks.remove call rejects
+  // (e.g. the bookmark was already removed another way), the rest still
+  // run, and only the IDs that actually succeeded are dropped from
+  // in-memory state below — previously one failure here would throw
+  // uncaught, silently leaving already-removed bookmarks still shown as
+  // present. The backup above already covers every requested item either
+  // way, so recovery is unaffected.
+  const removedIds = new Set();
+  const failures = [];
+  for (const e of entries) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await bk.removeBookmark(e.id);
+      removedIds.add(e.id);
+    } catch (err) {
+      failures.push({ entry: e, error: err });
+    }
+  }
+  flatEntries = flatEntries.filter((e) => !removedIds.has(e.id));
+  bookmarkEntries = bookmarkEntries.filter((e) => !removedIds.has(e.id));
+  for (const id of [...selectedIds]) if (removedIds.has(id)) selectedIds.delete(id);
+  recomputeDuplicates();
+  renderResultsTable();
+  renderCounters();
+  renderDuplicates();
+  await loadBackupsList();
+  if (failures.length > 0) {
+    alert(`${removedIds.size} bookmark(s) removed; ${failures.length} failed (a backup covering all requested items was already created, so recovery is unaffected): ${failures.map((f) => f.error.message).join('; ')}`);
+  }
+}
+
+async function removeSelected() {
+  const entries = bookmarkEntries.filter((e) => selectedIds.has(e.id));
+  if (entries.length === 0) return;
+  if (!confirm(`Remove ${entries.length} bookmark(s)? A backup will be created first and can be recovered from the Backups tab.`)) return;
+  await removeEntries(entries, 'manual-remove');
+}
+
+/* ---------------- Duplicates tab ---------------- */
+
+function renderDuplicates() {
+  const container = el('duplicatesList');
+  container.textContent = '';
+  duplicateGroups.forEach((group, groupIndex) => {
+    const div = document.createElement('div');
+    div.className = 'group';
+    const h3 = document.createElement('h3');
+    h3.textContent = group.url;
+    div.appendChild(h3);
+
+    const ul = document.createElement('ul');
+    const radioName = `dupgroup-${groupIndex}`;
+    for (const entry of group.entries) {
+      const li = document.createElement('li');
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = radioName;
+      radio.value = entry.id;
+      li.appendChild(radio);
+      const label = document.createElement('span');
+      label.textContent = ` Keep — ${bk.folderPathString(entry)} / ${entry.title}`;
+      li.appendChild(label);
+      ul.appendChild(li);
+    }
+    div.appendChild(ul);
+
+    const btn = document.createElement('button');
+    btn.textContent = 'Remove all except kept';
+    btn.addEventListener('click', async () => {
+      const checked = ul.querySelector('input[type="radio"]:checked');
+      if (!checked) {
+        alert('Pick which copy to keep first.');
+        return;
+      }
+      const keepId = checked.value;
+      const toRemove = group.entries.filter((e) => e.id !== keepId);
+      if (!confirm(`Remove ${toRemove.length} duplicate(s), keeping the selected one?`)) return;
+      await removeEntries(toRemove, 'duplicate-cleanup');
+    });
+    div.appendChild(btn);
+
+    container.appendChild(div);
+  });
+}
+
+/* ---------------- Import / export ---------------- */
+
+function downloadFile(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function getExportEntries({ excludeBroken, excludeDuplicates, sourceEntries }) {
+  const seenUrls = new Set();
+  return sourceEntries.filter((e) => {
+    if (e.isFolder) return true;
+    if (excludeBroken && linktest.isConfirmedBroken(resultsByUrl[e.url])) return false;
+    if (excludeDuplicates) {
+      if (seenUrls.has(e.url)) return false;
+      seenUrls.add(e.url);
+    }
+    return true;
+  });
+}
+
+function exportAll(format) {
+  const excludeBroken = el('exportExcludeBroken').checked;
+  const excludeDuplicates = el('exportExcludeDuplicates').checked;
+  const entries = getExportEntries({ excludeBroken, excludeDuplicates, sourceEntries: flatEntries });
+  if (format === 'html') {
+    downloadFile('bookmarks-export.html', importexport.generateNetscapeHtml(entries), 'text/html');
+  } else {
+    downloadFile('bookmarks-export.json', importexport.generateJsonBackup(entries.filter((e) => !e.isFolder), resultsByUrl), 'application/json');
+  }
+}
+
+function exportFiltered(format) {
+  const base = selectedIds.size > 0 ? getRows().filter((r) => selectedIds.has(r.entry.id)) : getFilteredRows();
+  const flatOut = base.map((r) => ({ title: r.entry.title, url: r.entry.url, path: [], isFolder: false, dateAdded: r.entry.dateAdded }));
+  if (format === 'html') {
+    downloadFile('bookmarks-filtered.html', importexport.generateNetscapeHtml(flatOut), 'text/html');
+  } else {
+    downloadFile('bookmarks-filtered.json', importexport.generateJsonBackup(flatOut, resultsByUrl), 'application/json');
+  }
+}
+
+async function handleImportFile(file) {
+  const text = await file.text();
+  let items;
+  try {
+    items = file.name.toLowerCase().endsWith('.json') ? importexport.parseJsonBackup(text) : importexport.parseNetscapeHtml(text);
+  } catch (err) {
+    alert(`Could not parse file: ${err.message}`);
+    return;
+  }
+  for (const item of items) {
+    // eslint-disable-next-line no-await-in-loop
+    await storage.reviewWorkspace.put(item);
+  }
+  reviewWorkspaceItems = await storage.reviewWorkspace.getAll();
+  renderReviewWorkspace();
+  alert(`Imported ${items.length} item(s) into the review workspace. Your live bookmarks were not changed.`);
+}
+
+function renderReviewWorkspace() {
+  const container = el('reviewWorkspace');
+  container.textContent = '';
+  if (reviewWorkspaceItems.length === 0) {
+    container.textContent = 'Nothing imported yet.';
+    return;
+  }
+  const clearBtn = document.createElement('button');
+  clearBtn.textContent = 'Clear Review Workspace';
+  clearBtn.addEventListener('click', async () => {
+    await storage.reviewWorkspace.clear();
+    reviewWorkspaceItems = [];
+    renderReviewWorkspace();
+  });
+  container.appendChild(clearBtn);
+
+  const ul = document.createElement('ul');
+  for (const item of reviewWorkspaceItems) {
+    const li = document.createElement('li');
+    li.textContent = `${item.path && item.path.length ? item.path.join(' / ') + ' / ' : ''}${item.title} — ${item.url}`;
+    ul.appendChild(li);
+  }
+  container.appendChild(ul);
+}
+
+/* ---------------- Backups ---------------- */
+
+async function loadBackupsList() {
+  const all = await storage.backups.getAll();
+  const container = el('backupsList');
+  container.textContent = '';
+  if (all.length === 0) {
+    container.textContent = 'No backups yet.';
+    return;
+  }
+  for (const backup of all.slice().reverse()) {
+    const div = document.createElement('div');
+    const text = document.createElement('span');
+    text.textContent = `${new Date(backup.createdAt).toLocaleString()} — ${backup.reason} — ${backup.items.length} item(s) `;
+    div.appendChild(text);
+    const btn = document.createElement('button');
+    btn.textContent = 'Recover';
+    btn.addEventListener('click', () => recoverBackup(backup));
+    div.appendChild(btn);
+    container.appendChild(div);
+  }
+}
+
+async function recoverBackup(backup) {
+  if (!confirm(`Recreate ${backup.items.length} bookmark(s) from this backup? Title, URL, parent folder and position are restored on a best-effort basis — Chromium assigns new internal IDs and creation times.`)) return;
+  let recovered = 0;
+  const failures = [];
+  for (const item of backup.items) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await bk.createBookmark({ parentId: item.parentId, index: item.index, title: item.title, url: item.url });
+      recovered++;
+    } catch (err) {
+      console.error('Recovery failed for', item, err);
+      failures.push({ item, error: err });
+    }
+  }
+  await reloadBookmarksTree();
+  if (failures.length > 0) {
+    // Previously a per-item failure here only reached the console — a user
+    // not watching DevTools would see a partial recovery with no
+    // explanation at all. The backup record itself is untouched by this
+    // (still recoverable again), but they should know it was partial.
+    alert(`${recovered} bookmark(s) recovered; ${failures.length} failed: ${failures.map((f) => f.error.message).join('; ')}`);
+  }
+}
+
+async function reloadBookmarksTree() {
+  const tree = await bk.getFullTree();
+  flatEntries = bk.flatten(tree);
+  bookmarkEntries = flatEntries.filter((e) => !e.isFolder && e.url);
+  recomputeDuplicates();
+  renderFolderTree();
+  renderCounters();
+  renderResultsTable();
+  renderDuplicates();
+}
+
+/* ---------------- Wiring ---------------- */
+
+function wireEvents() {
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+  });
+
+  el('modeToggle').addEventListener('click', () => {
+    // Flip the in-memory mode synchronously — no `await` anywhere in this
+    // handler — so any scan callback that fires in between sees the new
+    // mode immediately. Mode is intentionally never persisted: every fresh
+    // load starts in Simple regardless of what was last selected here.
+    uiMode = uiMode === 'simple' ? 'advanced' : 'simple';
+    applyMode();
+    renderResultsTable();
+  });
+
+  el('simpleDeadOnlyFilter').addEventListener('change', (e) => {
+    simpleDeadOnlyFilter = e.target.checked;
+    renderResultsTable();
+  });
+
+  el('search').addEventListener('input', (e) => {
+    searchText = e.target.value;
+    renderResultsTable();
+  });
+
+  el('statusFilter').addEventListener('change', (e) => {
+    statusFilterSet = new Set([...e.target.selectedOptions].map((o) => o.value));
+    renderResultsTable();
+  });
+
+  el('selectAll').addEventListener('change', (e) => {
+    const ids = getFilteredRows().map((r) => r.entry.id);
+    if (e.target.checked) ids.forEach((id) => selectedIds.add(id));
+    else ids.forEach((id) => selectedIds.delete(id));
+    renderResultsTable();
+  });
+
+  el('btnTestAll').addEventListener('click', () => testEntries(bookmarkEntries));
+  el('btnTestFolder').addEventListener('click', () => {
+    if (!selectedFolderPath) {
+      alert('Select a folder in the tree first.');
+      return;
+    }
+    testEntries(bookmarkEntries.filter(matchesFolder));
+  });
+  el('btnTestSelected').addEventListener('click', () => testEntries(bookmarkEntries.filter((e) => selectedIds.has(e.id)), { forceRetest: true }));
+  el('btnRetestFailed').addEventListener('click', () => {
+    const failedStatuses = new Set(['not-found', 'gone', 'other-error', 'connection-failed']);
+    const entries = bookmarkEntries.filter((e) => failedStatuses.has(effectiveStatus(e.url)));
+    testEntries(entries, { forceRetest: true });
+  });
+  el('btnOpenSelected').addEventListener('click', () => {
+    for (const e of bookmarkEntries.filter((x) => selectedIds.has(x.id))) window.open(e.url, '_blank');
+  });
+  el('btnFlagSelected').addEventListener('click', flagSelected);
+  el('btnUnflagSelected').addEventListener('click', unflagSelected);
+  el('btnRemoveSelected').addEventListener('click', removeSelected);
+
+  el('autoRemoveToggle').addEventListener('change', (e) => {
+    // In-memory only, intentionally not persisted — every fresh load and
+    // every switch into Simple mode resets this to OFF (see applyMode()).
+    // Guard included for the same defense-in-depth reason as the mutation
+    // functions: the checkbox is only reachable via a hidden Advanced-only
+    // tab, but this makes it a no-op even if triggered another way.
+    if (uiMode === 'simple') {
+      e.target.checked = false;
+      return;
+    }
+    autoRemoveEnabled = e.target.checked;
+  });
+
+  el('btnExportHtmlAll').addEventListener('click', () => exportAll('html'));
+  el('btnExportJsonAll').addEventListener('click', () => exportAll('json'));
+  el('btnExportHtmlFiltered').addEventListener('click', () => exportFiltered('html'));
+  el('btnExportJsonFiltered').addEventListener('click', () => exportFiltered('json'));
+
+  el('importFile').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (file) handleImportFile(file);
+    e.target.value = '';
+  });
+
+  window.addEventListener('beforeunload', () => {
+    stopRequested = true;
+  });
+}
+
+init();

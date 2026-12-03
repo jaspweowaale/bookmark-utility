@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>HTTP fixture tests</title>
+<style>
+  body{font:13px/1.5 monospace;padding:16px;}
+  #out div{padding:1px 0;}
+  input{width:320px;padding:4px;}
+</style>
+</head>
+<body>
+<h1>Link-test engine — HTTP fixture tests</h1>
+<p>Start <code>tests/fixtures/server.py</code> on Bob's Mac first (see HTTP_FIXTURE_TESTS.md), then run from here as an extension page in a <strong>disposable</strong> browser profile.</p>
+<label>Fixture base URL: <input id="baseUrl" value="http://192.168.1.222:8899"></label>
+<button id="run">Run</button>
+<div id="out"></div>
+<script type="module" src="http-fixture.js"></script>
+</body>
+</html>
