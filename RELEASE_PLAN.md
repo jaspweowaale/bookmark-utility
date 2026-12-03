@@ -1,0 +1,240 @@
+# Release Plan — Cross-Browser Compatibility & Distribution
+
+**Status: planning only.** Nothing in this document has been acted on.
+No store account has been created, no package has been built, nothing has
+been published or pushed anywhere. This is a separate workstream from
+functional/security verification and does not imply the extension is
+ready, finished, or about to be released. Current version: 0.1.0,
+unpublished, git-tracked locally only.
+
+**Non-negotiable constraint (confirmed, not changed by anything below):**
+the extension is fully local — no backend, no hosted processing service,
+no mandatory registration, no analytics, no subscription. Confirmed by
+source review: `manifest.json` requests no network-service permission
+beyond optional access to the sites the user's own bookmarks point to;
+`src/*.js` contains zero telemetry/analytics code paths (see the security
+review in `N:\plans\melodic-crunching-ritchie.md`). Nothing in any
+distribution channel discussed below requires adding a server, an account
+system, tracking, or a subscription — none of the stores or channels
+mandate it, and nothing here proposes it.
+
+---
+
+## Decisions needed from you before this workstream can proceed
+
+These are not decided below — they're genuine choices, flagged rather than
+assumed:
+
+1. **License.** The repo currently has no `LICENSE` file. You need one
+   before any public distribution (GitHub, store, or otherwise) — without
+   one, default copyright law applies and technically no one else may
+   legally use, copy, or modify the code, which is probably not what you
+   want for a small open tool, but it's your call. Options, each with a
+   one-line tradeoff:
+   - **MIT** — simplest, permissive, almost no obligations on reusers;
+     the de facto default for small hobby/utility projects. *Recommended
+     fit for this project's scale, but not decided for you.*
+   - **Apache-2.0** — similar permissiveness to MIT plus an explicit
+     patent grant; more paperwork than this project likely needs.
+   - **GPL-3.0** — copyleft (derivative works must also be open-sourced);
+     a meaningful constraint on anyone building on this, usually a
+     mismatch for a small single-purpose tool unless you specifically
+     want to force that.
+   - **No license / all rights reserved** — you can still post the source
+     publicly for people to *read*, but no one else may legally reuse it
+     without asking you directly.
+2. **Which store(s) to target first.** Chrome Web Store and Edge Add-ons
+   are both named below; they're independent submissions with separate
+   accounts/review queues. Decide whether to do both at once, Chrome
+   first, or start with GitHub-only (no store at all) while this is still
+   early (v0.1.0, functional/security verification still in progress per
+   the main plan doc).
+3. **What goes in the public package.** The working directory currently
+   also contains `tests/`, `README.md`, `CHANGELOG.md`, `MANUAL_QA.md`,
+   `.gitignore`, and `.git/` alongside the files the extension itself
+   needs. Recommendation below is to ship a trimmed zip for store
+   submissions (not the whole repo) — confirm you agree before that
+   packaging step is built.
+4. **Timing.** Per the main verification plan, functional testing against
+   a real loaded extension and the full security review are still
+   in progress. This document assumes release prep happens *after* those
+   close out, not concurrently rushing toward a store submission.
+
+---
+
+## 1. Cross-browser compatibility
+
+Target browsers: Chrome, Edge, Brave, Vivaldi, Opera/Opera GX, plain
+Chromium.
+
+**Finding, verified against both the current code and 2026 sources, not
+assumed:** all six are Chromium/Blink-based and share the same Manifest V3
+extension platform. For an extension using only `chrome.bookmarks`,
+`chrome.tabs.create`, `chrome.permissions`, `chrome.runtime.getURL`,
+`fetch`, `indexedDB`, and `DOMParser` — exactly what this extension uses,
+confirmed by grep against `src/*.js` and `dashboard/dashboard.js` — there
+is **no documented API-level divergence** across these browsers. The
+differences that *do* exist between them are specifically in native
+ad-blocking architecture (Brave's Rust-based blocker, Vivaldi's and
+Opera's browser-level blockers, all operating outside the extension API
+entirely) — irrelevant here, since this extension does no request
+blocking or interception. Source: cross-referenced browser
+extension-platform reporting, 2026.
+
+**Installation-path differences** (not API differences):
+- Chrome, Edge, Brave, Vivaldi: can install an extension packaged for the
+  Chrome Web Store directly, or load it unpacked via each browser's own
+  `.../extensions` developer-mode page (all Chromium-based browsers keep
+  this page).
+- Opera: historically needs its own "Install Chrome Extensions" browser
+  add-on to install Chrome-Web-Store-sourced extensions directly; loading
+  *unpacked* in developer mode works the same as the others regardless.
+
+**Practical implication:** one MV3 package should work unmodified across
+all six — no per-browser code branches, build variants, or polyfills are
+anticipated. This should be *confirmed in practice* once functional
+testing (main plan doc) is complete and the extension has actually been
+loaded and exercised in at least Chrome and Edge; this document's
+confidence is based on API-surface analysis, not an exhaustive live test
+across all six browsers (that would be disproportionate for a v0.1.0
+hobby-scale tool, and is not recommended as a blocking requirement).
+
+## 2. Target OS coverage: Windows, macOS, Linux
+
+**Finding, verified against the current source, not assumed:** the
+extension has zero native dependencies, zero OS-specific code paths, and
+zero build step. Checked `manifest.json` (no `platforms` restriction, no
+native-messaging host, no OS-conditional fields) and every `src/*.js` /
+`dashboard/dashboard.js` file for OS-detection logic (`navigator.platform`,
+filesystem paths, native messaging) — none exists. Every API used
+(`chrome.bookmarks`, `fetch`, `indexedDB`, `DOMParser`, `Blob`/
+`URL.createObjectURL`, `window.open`) is a standard web/extension API with
+identical behavior across Windows, macOS, and Linux builds of any
+Chromium-based browser.
+
+**Conclusion:** OS compatibility is purely a function of which browser is
+installed, not the OS underneath it — confirmed, not assumed. No
+OS-specific testing, packaging, or code changes are anticipated. (This
+project's own dev/test workflow already spans Windows and macOS — e.g.
+disposable-profile testing on Windows, git on Bob's Mac — without any
+OS-conditional code existing, which is consistent with this conclusion.)
+
+## 3. Chrome Web Store requirements
+
+- **Developer registration:** one-time **$5 USD** fee per developer
+  account (not per extension, not recurring). [turbostarter.dev](https://www.turbostarter.dev/blog/chrome-web-store-developer-dashboard), [extensionradar.com](https://www.extensionradar.com/blog/chrome-web-store-developer-fee-2026)
+- **Manifest:** must be Manifest V3 — already satisfied.
+- **Privacy policy — required for this extension.** The `bookmarks`
+  permission is explicitly flagged by Chrome Web Store's own disclosure
+  checklist as requiring a privacy policy (rated "Medium" disclosure
+  level, since it grants read/modify access to all bookmarks), regardless
+  of whether the extension actually transmits anything externally — intent
+  to collect doesn't matter, the *permission itself* triggers the
+  requirement. [ultrafastutilities.com](https://ultrafastutilities.com/chrome-web-store-privacy-policy-requirements)
+  You'll need: a publicly accessible privacy-policy URL entered in the
+  Developer Dashboard, completed data-collection disclosure checkboxes
+  (this extension should truthfully check "none" for every category —
+  PII, health, financial, auth, communications, location, web history,
+  user activity, website content — since it transmits nothing anywhere),
+  and the "limited use" certification (no selling data, no ads, no data
+  brokers — trivially true here).
+- **Common rejection causes to avoid** (directly actionable from this
+  project's own design): requesting unnecessary permissions (not an issue
+  — only `bookmarks` + optional host permissions, both justified and
+  already minimal per the security review), failing to disclose remote
+  data transmission (not an issue — there is none), and privacy-policy/
+  certification mismatches (avoidable by writing the policy to accurately
+  state "collects nothing, transmits nothing, everything stays local").
+- **Package contents:** store submissions are a zip of the extension's
+  own runtime files. **Recommendation:** build a dedicated release zip
+  containing only `manifest.json`, `popup.html`/`popup.js`,
+  `dashboard/`, `src/`, `icons/` — explicitly excluding `tests/`,
+  `README.md`, `CHANGELOG.md`, `MANUAL_QA.md`, `.gitignore`, `.git/`, and
+  this file. Not a security issue (confirmed no secrets anywhere in the
+  repo), just unnecessary bulk and surface in a store package. This needs
+  a small packaging step (e.g. a short script or a documented manual zip
+  procedure) — not built yet, pending the decision above.
+- **Review process:** standard Chrome Web Store review queue; no fixed
+  published SLA found, industry guides commonly cite up to roughly a
+  week for first review, can be longer for permission-heavy extensions
+  (this one is low-permission, which should help).
+
+## 4. Microsoft Edge Add-ons requirements
+
+- **Developer registration:** **no fee.** [learn.microsoft.com](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension) Requires a Microsoft account (MSA — an
+  `@outlook.com`/`@live.com`/`@hotmail.com`-style email, or any email
+  registered as an MSA) to sign in to Partner Center.
+- **Manifest:** Manifest V3 required for new submissions — already
+  satisfied.
+- **Privacy policy — required for this extension** on the same basis as
+  Chrome: the submission flow's dedicated Privacy page requires
+  disclosing whether the extension accesses/collects/transmits personal
+  information, and a privacy-policy URL is required whenever any
+  privacy-relevant permission (bookmarks qualifies) is requested, with a
+  description of what's collected/used/disclosed — for this extension,
+  the accurate answer throughout is "nothing is collected or
+  transmitted," which should be straightforward to state plainly.
+- **Package contents:** same recommendation as Chrome — a trimmed zip,
+  not the whole repo.
+- **Review process:** Microsoft's own guidance describes a certification
+  pass/fail step after submission; industry guides commonly cite up to
+  about a week.
+- **Practical note:** since Edge is Chromium-based and this is a pure MV3
+  extension with no Chrome-specific manifest keys, the same package built
+  for Chrome Web Store should work for Edge Add-ons with no code changes
+  — only the two stores' separate metadata/privacy forms differ.
+
+## 5. GitHub as a distribution channel
+
+What's needed beyond what already exists:
+- **LICENSE file** — see the decision above; required before this is
+  meaningfully "open" in any legal sense.
+- **README adequacy** — the current `README.md` is already thorough
+  (architecture, permissions, known limitations, UI modes) and reads
+  well for a GitHub landing page as-is; no changes recommended here
+  beyond what functional verification might still add.
+- **Release tagging** — once a version is considered stable enough to
+  tag, a simple `git tag v0.1.0` (or whatever version is current at
+  release time) plus a GitHub Release with the trimmed distribution zip
+  attached is sufficient for a project this size; no need for anything
+  heavier (no CI/CD pipeline, no automated release workflow) given the
+  zero-build-step, vanilla-JS nature of this extension.
+- **Visibility:** making the existing private-on-Bob repo public on GitHub
+  is a separate, explicit action requiring its own approval — not
+  proposed here, just noted as the eventual mechanism once approved.
+
+## 6. HolisticData.com as a distribution channel
+
+This is your own site, so no external policy research applies — just
+practical needs for a simple download/install page:
+- A short page linking to wherever the packaged zip/GitHub release lives,
+  with the same plain-language install instructions already in
+  `README.md` ("Load unpacked" steps), adapted for a non-technical visitor.
+- Should state plainly (consistent with the rest of this project's
+  framing) that the tool is local-only, collects nothing, and requires no
+  account — this is a selling point worth stating explicitly on a public
+  page, not just in the README.
+- No separate review process or fee — entirely under your control, so
+  this can happen on whatever timeline you choose once a package exists.
+
+---
+
+## Summary table
+
+| Channel | Fee | Privacy policy required? | Package | Review |
+|---|---|---|---|---|
+| Chrome Web Store | $5 one-time (account) | Yes — `bookmarks` permission triggers it | Trimmed zip (recommended) | ~days, varies |
+| Edge Add-ons | None | Yes — same reasoning | Same trimmed zip | ~days, varies |
+| GitHub | None | Not legally required, but good practice | Source + release zip | None (self-controlled) |
+| HolisticData.com | None | N/A (your site) | Link to above | None (self-controlled) |
+
+---
+
+## References
+
+- [Chrome Web Store Developer Dashboard: Setup Guide (2026)](https://www.turbostarter.dev/blog/chrome-web-store-developer-dashboard)
+- [Chrome Web Store Developer Registration Fee 2026](https://www.extensionradar.com/blog/chrome-web-store-developer-fee-2026)
+- [Chrome Web Store Privacy Policy Requirements: Full Checklist (2026)](https://ultrafastutilities.com/chrome-web-store-privacy-policy-requirements)
+- [Publish a Microsoft Edge extension — Microsoft Edge Developer documentation](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension)
+- [How to Publish an Extension to Microsoft Edge Add-ons (2026)](https://www.turbostarter.dev/blog/publish-edge-extension-microsoft-edge-add-ons)
+- Cross-browser Manifest V3 / `chrome.bookmarks` compatibility across Brave, Vivaldi, Opera: aggregated 2026 browser-extension-platform reporting (Brave's Rust-based native ad blocker, Vivaldi's and Opera's browser-level blockers — all confirmed to operate outside the extension API, with no reported divergence in standard data APIs like `chrome.bookmarks`).

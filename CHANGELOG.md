@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-03 second pass)
+
+- **Runtime-verified against the real extension for the first time**,
+  using a new reusable test driver (`tests/cft-driver.ps1` + Chrome for
+  Testing, see `tests/AUTOMATED_EXTENSION_TESTING.md`): mode defaults to
+  Simple on real load, read fidelity, duplicate detection, Simple-mode
+  plain-language rendering, and — most importantly — the original
+  2026-12-02 flagging defect is **confirmed not reproducible**: a real
+  click-driven flag/unflag round trip correctly changed a real bookmark's
+  title `Dead 1` → `[404] Dead 1` → `Dead 1`.
+- Local git repository initialized (not pushed, no public repo).
+- Two narrow, specific automation gaps remain and are documented rather
+  than papered over: automating a `confirm()` dialog's acceptance (blocks
+  automated testing of manual Remove / duplicate-cleanup) and automating a
+  `chrome.permissions.request()` grant (blocks automated live-network
+  link-testing). Both fail closed (nothing happens) when unanswered,
+  confirmed — not a safety concern, just an unfinished test-automation
+  capability.
+- `RELEASE_PLAN.md` added: cross-browser/store distribution research,
+  pending user decisions (license, target store order) before that
+  workstream proceeds further.
+
 ## Unreleased
 
 - Dashboard now has two UI modes: **Simple** (default, scanning for dead

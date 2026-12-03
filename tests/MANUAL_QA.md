@@ -1,9 +1,24 @@
 # Manual QA checklist — live `chrome.bookmarks` path
 
-Covers what isn't exercised by the automated harnesses: real mutations
+Covers what isn't exercised by the pure-logic unit harness: real mutations
 against the actual `chrome.bookmarks` API. **Never run this against your
 real browser profile.** Use a disposable profile so nothing here can touch
 your actual bookmarks.
+
+**Update, 2026-12-03 — most of this is now automatable, some of it already
+run.** See `tests/cft-driver.ps1` and `tests/AUTOMATED_EXTENSION_TESTING.md`.
+Already verified by real automated runs this session, with evidence
+recorded in `N:\plans\melodic-crunching-ritchie.md`: item 2 (read fidelity),
+item 3 (duplicate detection), item 5 (flag → unflag round trip, including
+the original defect — confirmed not reproducible). **Still genuinely
+manual** because automating a `confirm()` dialog's accept and a
+`chrome.permissions.request()` grant were not solved this session (narrow,
+specific gaps, not a general block): item 4 (live link testing against a
+real server), item 6 (remove/backup/recover), item 7 (duplicate cleanup
+removal step specifically — detection itself is already verified), item 9
+(resume-after-close, needs a real running scan), item 11. Re-run anything
+below by hand only where marked still-manual, or to double-check an
+automated result.
 
 ## Set up a disposable profile
 
