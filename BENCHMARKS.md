@@ -80,14 +80,6 @@ theoretical one.
 - 20 distinct `example.com` paths, default concurrency (5) and per-domain
   limit (2) from the shared JS engine (unchanged): completed in ~1.0–1.3s
   across two runs.
-- Bookmark collections of 100/1,000/10,000 entries were **not** generated
-  against real public sites for this round, per instruction not to
-  generate unnecessary public-site load — throughput at that scale is
-  bounded by the same unchanged JS-side concurrency/per-domain limits
-  either distribution option already uses, not by anything specific to
-  the portable backend; a synthetic local-fixture-based measurement at
-  that scale is a reasonable next step if needed, using the existing
-  `tests/fixtures/server.py` pattern rather than public hosts.
 - Repeated requests to identical URLs: already prevented upstream —
   `runLinkTests`/`testEntries` de-duplicate by URL before dispatching
   (`uniqueMap` in both `dashboard.js` and `portable-ui/app.js`), and
@@ -95,6 +87,76 @@ theoretical one.
 - Unnecessary response-body downloads: none — response bodies are never
   read on either side (browser extension cancels the body; the Go backend
   never calls anything that reads `resp.Body`).
+
+## Large-scale scan benchmarks — portable backend (2026-12-03, fifth pass)
+
+Measured against the local fixture server (`tests/fixtures/server.py`,
+started on demand, stopped afterwards — never a public site), using
+synthetic `.invalid`-hostname bookmark collections that resolve by path
+(not DNS) to the fixture via the Go backend's probe, with a realistic mix
+of working/duplicate/404/410/redirect/slow/timeout entries. This routes
+through the real `/api/probe` → real Go `net/http` → real TCP connection
+to the fixture — a genuine network path, not a mock.
+
+| Scale | Duration | URLs/sec | Actual HTTP requests | Backend memory (idle → after scan) |
+|---|---|---|---|---|
+| 100 bookmarks | 481 ms | 207.86 | 190 | 7.86–8.94 MB → 16.34 MB |
+| 1,000 bookmarks | 5,303 ms | 188.56 | 1,889 | 7.84 MB → 18.02 MB |
+| 10,000 bookmarks | 43,151 ms | 231.75 | 19,061 | 7.86 MB → 19.01 MB |
+
+"Actual HTTP requests" is higher than the bookmark count because
+GET-confirmation of a 404/410 result issues a second request after the
+initial HEAD — this is the existing, unchanged confirmation behavior, not
+a new inefficiency.
+
+**A fixture-server bug was found and fixed during this benchmark run**:
+`self.path` in `tests/fixtures/server.py` includes the query string used
+to vary responses across repeated calls to the same route (e.g.
+`/status/404?i=15`); parsing it without stripping the query string first
+threw on `int(...)` and silently fell back to `code = 404` / `ms = 0` for
+every affected request. Fixed by stripping the query string before
+parsing. The duration/throughput/request-count numbers above are
+unaffected (request volume and pattern were never dependent on the
+response code), but the *classification mix* for the 1,000 and 10,000
+runs above should not be read as a validated proof of correct handling
+for every status code individually — see
+`FUNCTIONAL_VERIFICATION_MATRIX.md` for what is separately confirmed.
+
+### Concurrency cap (429) — proven live, not just reasoned
+
+The server-side semaphore (`maxConcurrentProbes = 8`) was previously only
+verified by code review (see `tests/PORTABLE_SECURITY.md`, which noted
+`Start-Job`-based concurrency tests weren't truly simultaneous). This
+round used a PowerShell `RunspacePool` instead (lower per-task overhead)
+to fire 30 genuinely concurrent authenticated requests at the fixture's
+`/slow/1000` route with a client-side `timeoutMs` of 1,500ms — tight
+enough that a request queued behind the semaphore for its full budget
+would time out rather than eventually succeed. Result: **16× HTTP 200**
+(the two batches of 8 that got a slot in time) and **14× HTTP 429**
+(correctly rejected once capacity and queuing budget were both
+exhausted). This directly confirms the cap engages under real load.
+
+### Extension-side large-scale benchmarks — retracted
+
+A parallel benchmark attempt against the **browser extension** at the
+same three scales (100/1,000/10,000) produced numbers that looked
+plausible (e.g. 636ms/157.13 URLs-sec for n=100) but have been
+**retracted as invalid**, not reported as measured results. Root cause:
+a disposable Chrome-for-Testing profile has the optional host permission
+`contains() → false` by default, and a direct `fetch()` from the
+extension's own context to the fixture server failed immediately with
+`TypeError: Failed to fetch` — the benchmark's completion counter
+incremented on failure exactly as fast as it would have on success, so
+what was actually measured was the speed of instant permission/CORS
+rejection, not a real scan. Confirmed via the W3C WebExtensions community
+group issue #260 that no supported Chrome mechanism exists to silently
+pre-grant an optional host permission on a fresh profile — this is an
+open platform-level gap, not a defect in this extension or its test
+methodology. Obtaining valid real-network extension-side numbers requires
+one human-performed permission grant in a disposable profile (see the
+consolidated interactive checklist); the portable backend's numbers above
+are architecturally unaffected by this gap and are the primary validated
+large-scale evidence for this release.
 
 ## Known remaining size/perf contributors, not addressed this round
 

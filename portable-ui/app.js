@@ -9,6 +9,7 @@ import * as linktest from '../src/linktest.js';
 import * as importexport from '../src/importexport.js';
 import { simpleStatus } from '../src/simplelabels.js';
 import * as storage from '../src/storage.js';
+import { renderDonationFooter } from '../src/donation.js';
 
 const SESSION_TOKEN = window.__SESSION_TOKEN__;
 const el = (id) => document.getElementById(id);
@@ -71,6 +72,7 @@ el('modeToggle').addEventListener('click', () => {
   applyMode();
 });
 applyMode();
+renderDonationFooter(document.getElementById('donationFooter'));
 
 function recomputeDuplicates() {
   duplicateGroups = findDuplicates(bookmarkEntries);

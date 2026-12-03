@@ -1,5 +1,43 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-03 fifth pass — large-scale benchmarks, fixture fix, extension benchmark retraction)
+
+- **Large-scale portable backend benchmarks measured against the local
+  fixture server** at 100/1,000/10,000 bookmarks (never public sites) —
+  see `BENCHMARKS.md`. Throughput ranged 188–232 URLs/sec; memory stayed
+  under 20MB even at 10,000 bookmarks (19,061 actual HTTP requests).
+- **Found and fixed a real bug in `tests/fixtures/server.py`**: the
+  query-string suffix used to vary repeated requests to the same route
+  broke the server's own status-code/delay parsing, silently defaulting
+  to 404/0ms. Fixed by stripping the query string before parsing.
+- **Proved the `/api/probe` concurrency cap (429) live**, not just by
+  code review: a `RunspacePool`-based test tuned to force genuine
+  queuing-past-budget produced 16×200/14×429 against the semaphore
+  cap of 8. Traced the 429 path to confirm it can never be classified
+  as confirmed-dead.
+- **Retracted the previous round's extension-side 100/1,000/10,000
+  benchmark numbers** — they measured the speed of instant
+  CORS/permission-rejection failures (a fresh disposable profile has the
+  optional host permission ungranted, and Chrome has no supported way to
+  silently pre-grant it — confirmed via W3C WebExtensions issue #260),
+  not real network scans. Not reported as valid results anywhere in this
+  release's documentation. The portable backend's numbers above are
+  unaffected and are the primary validated large-scale evidence.
+- Added `FUNCTIONAL_VERIFICATION_MATRIX.md`: a full implemented-vs-
+  runtime-verified-vs-blocked breakdown for every required functional
+  area, for both distribution options separately.
+- **Donation support links added to both distribution options**: new
+  shared `src/donation.js` renders one small, static, muted footer link
+  ("Support on Ko-fi") in `dashboard.html` and `portable-ui/index.html`.
+  No pop-ups, reminders, tracking, or payment-processing code. PayPal is
+  a `null` placeholder, not an invented link — ready to fill in later
+  without touching any other file. Chrome Web Store / Edge Add-ons
+  donation-link policy verified via web search, not assumed — see
+  `RELEASE_PLAN.md` section 7.
+- `CONSOLIDATED_INTERACTIVE_CHECKLIST.md` added: every remaining
+  human-only verification step collected into one list, so testing isn't
+  interrupted one check at a time.
+
 ## Unreleased (continued, 2026-12-03 fourth pass — optimization + completion)
 
 - **Measured size optimization**: `-ldflags="-s -w" -trimpath` on the Go

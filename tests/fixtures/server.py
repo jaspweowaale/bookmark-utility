@@ -12,6 +12,7 @@ Routes:
   anything else          404
 """
 import http.server
+import socketserver
 import sys
 import time
 
@@ -26,7 +27,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._handle('GET')
 
     def _handle(self, method):
-        path = self.path
+        # self.path includes any query string (e.g. "/status/404?i=15") —
+        # strip it before parsing, otherwise int("404?i=15") raises and
+        # every code silently falls back to 404 regardless of what was
+        # actually requested. Found via a real benchmark run that showed
+        # an implausibly skewed classification mix.
+        path = self.path.split('?', 1)[0]
 
         if path.startswith('/status/'):
             try:
@@ -87,8 +93,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    # Needed for realistic concurrency benchmarking: the stdlib HTTPServer
+    # is single-threaded and would serialize every request regardless of
+    # how many the client fires at once, making "max concurrent requests"
+    # and "does the server-side concurrency cap actually engage" tests
+    # meaningless (everything would appear sequential no matter what).
+    daemon_threads = True
+
+
 if __name__ == '__main__':
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8899
-    server = http.server.HTTPServer(('0.0.0.0', port), Handler)
+    server = ThreadingHTTPServer(('0.0.0.0', port), Handler)
     print(f'fixture server listening on 0.0.0.0:{port}', flush=True)
     server.serve_forever()

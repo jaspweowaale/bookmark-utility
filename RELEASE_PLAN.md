@@ -219,6 +219,37 @@ practical needs for a simple download/install page:
 
 ---
 
+## 7. Donation links — policy check and implementation (2026-12-03)
+
+**Implemented, both distribution options**: a shared `src/donation.js`
+(`DONATION_LINKS = { kofi: '...', paypal: null }` +
+`renderDonationFooter()`) renders a single small muted-text footer line —
+"Bookmark Utility is free and open-source. If it's useful to you: Support
+on Ko-fi" — in both `dashboard.html` (browser add-on) and
+`portable-ui/index.html` (portable utility). No pop-up, no reminder
+nagging, no tracking pixel, no payment-processing code — it is a plain
+`<a target="_blank">` opened only on an explicit user click. PayPal is
+wired as a `null` placeholder: adding a verified link later only means
+setting that one value, no other file changes.
+
+**Policy verified, not assumed** (web search, 2026):
+- **Chrome Web Store**: a plain donation/"Support this project" link
+  (Ko-fi, GitHub Sponsors, Buy Me a Coffee, etc.) is explicitly permitted
+  as a monetization model for open-source/hobby tools, provided it's
+  disclosed, doesn't masquerade as required payment for core
+  functionality, and injects no hidden/background affiliate code — all
+  true here (the link is visible, static markup, optional, and core
+  scanning/duplicate-detection functionality is never gated on it).
+- **Edge Add-ons**: no dedicated donation-link policy; falls under the
+  general Financial Transactions policy (1.8) requiring legal compliance
+  and clear disclosure if the extension collects charitable contributions
+  directly — not applicable here, since the extension itself never
+  collects anything; it only links out to a page the developer controls.
+  No in-product currency conversion or virtual goods are involved.
+- Both stores' core concern is non-disclosure or deceptive framing ("is
+  Google/Microsoft the fundraiser?") — not a concern here, since the link
+  text makes no such claim and simply says "Support on Ko-fi."
+
 ## Summary table
 
 | Channel | Fee | Privacy policy required? | Package | Review |
