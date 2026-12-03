@@ -42,13 +42,35 @@ async function withStore(storeName, mode, fn) {
   });
 }
 
+// Narrow adapter point, same pattern as linktest.js's setHttpProbe: the
+// default backend is IndexedDB, which lives inside whichever browser
+// happens to open the page — fine for the extension (it's that browser's
+// own profile), wrong for the portable utility, where persisted data must
+// live beside the executable or in a user-chosen folder, not trapped
+// inside one browser's profile a USB drive can't carry along. The portable
+// build calls setStorageBackend() once at startup with an implementation
+// that relays to the local native backend's on-disk files; every caller
+// throughout the app (storage.results.put(), storage.flags.get(), etc.)
+// is unchanged either way.
+let backend = {
+  put: (storeName, record) => withStore(storeName, 'readwrite', (s) => reqToPromise(s.put(record))),
+  get: (storeName, key) => withStore(storeName, 'readonly', (s) => reqToPromise(s.get(key))),
+  getAll: (storeName) => withStore(storeName, 'readonly', (s) => reqToPromise(s.getAll())),
+  delete: (storeName, key) => withStore(storeName, 'readwrite', (s) => reqToPromise(s.delete(key))),
+  clear: (storeName) => withStore(storeName, 'readwrite', (s) => reqToPromise(s.clear())),
+};
+
+export function setStorageBackend(newBackend) {
+  backend = newBackend;
+}
+
 function makeStoreApi(storeName) {
   return {
-    put: (record) => withStore(storeName, 'readwrite', (s) => reqToPromise(s.put(record))),
-    get: (key) => withStore(storeName, 'readonly', (s) => reqToPromise(s.get(key))),
-    getAll: () => withStore(storeName, 'readonly', (s) => reqToPromise(s.getAll())),
-    delete: (key) => withStore(storeName, 'readwrite', (s) => reqToPromise(s.delete(key))),
-    clear: () => withStore(storeName, 'readwrite', (s) => reqToPromise(s.clear())),
+    put: (record) => backend.put(storeName, record),
+    get: (key) => backend.get(storeName, key),
+    getAll: () => backend.getAll(storeName),
+    delete: (key) => backend.delete(storeName, key),
+    clear: () => backend.clear(storeName),
   };
 }
 

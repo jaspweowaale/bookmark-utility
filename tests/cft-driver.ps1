@@ -175,7 +175,7 @@ function Invoke-CdpRealClick {
 }
 
 function Get-ExtensionId {
-  param([Parameter(Mandatory=$true)]$Session, [string]$ExpectedName = 'Bookmark Duplicate & Dead Link Finder')
+  param([Parameter(Mandatory=$true)]$Session, [string]$ExpectedName = 'Bookmark Utility')
   Navigate-Cdp -Session $Session -Url 'chrome://extensions/' -WaitSeconds 3
   $expr = "new Promise((resolve) => chrome.developerPrivate.getExtensionsInfo((list) => resolve(JSON.stringify(list.map(e => ({name: e.name, id: e.id, state: e.state}))))))"
   $json = Invoke-CdpEval -Session $Session -Expression $expr

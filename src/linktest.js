@@ -42,7 +42,10 @@ export function classify(httpStatus, redirected) {
   return 'other-error';
 }
 
-async function fetchOnce(url, method, timeoutMs) {
+// Default probe: the browser's own fetch(), subject to the browser's CORS
+// enforcement (fine in an extension with host permissions, which is exempt
+// from per-target CORS — not fine for a plain page, see setHttpProbe below).
+async function browserFetchProbe(url, method, timeoutMs) {
   const start = (typeof performance !== 'undefined' ? performance.now() : Date.now());
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -70,6 +73,24 @@ async function fetchOnce(url, method, timeoutMs) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Narrow adapter point: the ONLY thing that differs between the browser
+// extension and the portable utility is how one HTTP probe is actually
+// performed — every rule about what to DO with the result (HEAD->GET
+// fallback, GET-confirmation of 404/410, classify(), isConfirmedBroken())
+// stays in this one file, unchanged, for both. The portable build calls
+// setHttpProbe() once at startup with a function that relays to the local
+// native backend's unrestricted networking instead of the browser's
+// CORS-limited fetch(); it must resolve to this exact same result shape.
+let httpProbe = browserFetchProbe;
+
+export function setHttpProbe(fn) {
+  httpProbe = fn;
+}
+
+async function fetchOnce(url, method, timeoutMs) {
+  return httpProbe(url, method, timeoutMs);
 }
 
 export async function testOneUrl(url, { timeoutMs = 10000 } = {}) {

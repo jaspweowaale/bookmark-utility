@@ -1,0 +1,215 @@
+// Portable prototype frontend. Imports the SAME shared engine modules the
+// browser extension uses, unchanged — only the two narrow adapter points
+// (http probe, storage backend) are reconfigured to talk to the local Go
+// backend instead of chrome.* APIs. See src/linktest.js's setHttpProbe()
+// and src/storage.js's setStorageBackend() for why this is safe: every
+// classification/duplicate/import-export rule stays in these same files.
+import { findDuplicates } from '../src/duplicates.js';
+import * as linktest from '../src/linktest.js';
+import * as importexport from '../src/importexport.js';
+import { simpleStatus } from '../src/simplelabels.js';
+import * as storage from '../src/storage.js';
+
+const SESSION_TOKEN = window.__SESSION_TOKEN__;
+const el = (id) => document.getElementById(id);
+
+async function apiCall(path, body) {
+  const resp = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Session-Token': SESSION_TOKEN },
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok) throw new Error(`${path} -> HTTP ${resp.status}`);
+  return resp.json();
+}
+
+// --- Adapter 1: networking. Same result shape testOneUrl() already expects
+// from the browser's fetch() — only the transport changes. ---
+async function goHttpProbe(url, method, timeoutMs) {
+  const start = performance.now();
+  try {
+    return await apiCall('/api/probe', { url, method, timeoutMs });
+  } catch (err) {
+    return {
+      ok: false,
+      timedOut: false,
+      message: `local backend unreachable: ${err.message}`,
+      responseTimeMs: Math.round(performance.now() - start),
+    };
+  }
+}
+linktest.setHttpProbe(goHttpProbe);
+
+// --- Adapter 2: storage. Persists beside the executable, not inside
+// whichever browser happens to be displaying this page. ---
+storage.setStorageBackend({
+  put: (storeName, record) => apiCall('/api/storage/put', { store: storeName, record }),
+  get: (storeName, key) => apiCall('/api/storage/get', { store: storeName, key }),
+  getAll: (storeName) => apiCall('/api/storage/getAll', { store: storeName }),
+  delete: (storeName, key) => apiCall('/api/storage/delete', { store: storeName, key }),
+  clear: (storeName) => apiCall('/api/storage/clear', { store: storeName }),
+});
+
+let bookmarkEntries = [];
+let resultsByUrl = {};
+let duplicateGroups = [];
+let duplicateCountByUrl = new Map();
+
+function recomputeDuplicates() {
+  duplicateGroups = findDuplicates(bookmarkEntries);
+  duplicateCountByUrl = new Map();
+  for (const g of duplicateGroups) duplicateCountByUrl.set(g.url, g.entries.length);
+}
+
+async function handleImportFile(file) {
+  const text = await file.text();
+  let items;
+  try {
+    items = file.name.toLowerCase().endsWith('.json') ? importexport.parseJsonBackup(text) : importexport.parseNetscapeHtml(text);
+  } catch (err) {
+    el('importSummary').textContent = `Could not parse file: ${err.message}`;
+    return;
+  }
+  bookmarkEntries = items.filter((it) => it.url).map((it, i) => ({ ...it, id: `local-${i}`, isFolder: false }));
+  resultsByUrl = await storage.getResultsByUrl();
+  recomputeDuplicates();
+  el('importSummary').textContent = `Imported ${bookmarkEntries.length} bookmark(s). Your original file was only read, never modified.`;
+  el('step-scan').hidden = false;
+  el('step-export').hidden = false;
+  renderCounters();
+  renderResultsTable();
+}
+
+function renderCounters() {
+  const uniqueUrls = new Set(bookmarkEntries.map((e) => e.url)).size;
+  el('counters').textContent = `Bookmarks: ${bookmarkEntries.length}  Unique URLs: ${uniqueUrls}  Duplicate groups: ${duplicateGroups.length}`;
+}
+
+function renderResultsTable() {
+  const tbody = el('resultsBody');
+  tbody.textContent = '';
+  for (const entry of bookmarkEntries) {
+    const result = resultsByUrl[entry.url] || null;
+    const dupCount = duplicateCountByUrl.get(entry.url) || 1;
+    const tr = document.createElement('tr');
+
+    const tdTitle = document.createElement('td');
+    tdTitle.className = 'title';
+    tdTitle.textContent = entry.title;
+    tdTitle.title = entry.title;
+    tr.appendChild(tdTitle);
+
+    const tdFolder = document.createElement('td');
+    tdFolder.textContent = entry.path && entry.path.length ? entry.path.join(' / ') : '(root)';
+    tr.appendChild(tdFolder);
+
+    const tdUrl = document.createElement('td');
+    tdUrl.className = 'url';
+    tdUrl.textContent = entry.url;
+    tdUrl.title = entry.url;
+    tr.appendChild(tdUrl);
+
+    const tdStatus = document.createElement('td');
+    tdStatus.className = `cell-status status-${result ? result.classification : 'untested'}`;
+    const s = simpleStatus(result);
+    const main = document.createElement('div');
+    main.textContent = s.label;
+    tdStatus.appendChild(main);
+    if (s.explain) {
+      const sub = document.createElement('div');
+      sub.className = 'explain';
+      sub.textContent = s.explain;
+      tdStatus.appendChild(sub);
+    }
+    tr.appendChild(tdStatus);
+
+    const tdDup = document.createElement('td');
+    tdDup.textContent = dupCount > 1 ? `×${dupCount}` : '';
+    tr.appendChild(tdDup);
+
+    tbody.appendChild(tr);
+  }
+}
+
+function updateProgress(done, total) {
+  el('progress').textContent = total > 0 ? `${done}/${total} tested` : '';
+}
+
+async function runScan() {
+  const uniqueMap = new Map();
+  for (const e of bookmarkEntries) if (e.url && !uniqueMap.has(e.url)) uniqueMap.set(e.url, e);
+  const toTest = [...uniqueMap.keys()].filter((u) => !resultsByUrl[u]);
+  if (toTest.length === 0) {
+    el('progress').textContent = 'Nothing to test (everything already has a result).';
+    return;
+  }
+  let done = 0;
+  const total = toTest.length;
+  updateProgress(done, total);
+  await linktest.runLinkTests(
+    toTest.map((url) => ({ url })),
+    {
+      onResult: (entry, result) => {
+        resultsByUrl[entry.url] = result;
+        storage.results.put(result);
+        done++;
+        updateProgress(done, total);
+        renderResultsTable();
+      },
+      shouldStop: () => false,
+    }
+  );
+}
+
+function downloadFile(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportCleaned(format) {
+  const excludeBroken = el('exportExcludeBroken').checked;
+  const excludeDuplicates = el('exportExcludeDuplicates').checked;
+  const seenUrls = new Set();
+  const entries = bookmarkEntries.filter((e) => {
+    if (excludeBroken && linktest.isConfirmedBroken(resultsByUrl[e.url])) return false;
+    if (excludeDuplicates) {
+      if (seenUrls.has(e.url)) return false;
+      seenUrls.add(e.url);
+    }
+    return true;
+  });
+  // Always a new, separate filename — the imported file is never overwritten.
+  if (format === 'html') {
+    downloadFile('bookmarks-cleaned.html', importexport.generateNetscapeHtml(entries), 'text/html');
+  } else {
+    downloadFile('bookmarks-cleaned.json', importexport.generateJsonBackup(entries, resultsByUrl), 'application/json');
+  }
+}
+
+// --- Lifecycle: explicit Exit button + heartbeat (covers the user just
+// closing the tab/browser without clicking Exit — never rely on tab-close
+// alone). ---
+el('btnExit').addEventListener('click', async () => {
+  try { await apiCall('/api/exit', {}); } catch { /* backend may already be gone */ }
+  el('btnExit').textContent = 'Exited — you can close this tab now.';
+  el('btnExit').disabled = true;
+});
+
+setInterval(() => {
+  apiCall('/api/heartbeat', {}).catch(() => { /* backend gone; nothing to do client-side */ });
+}, 3000);
+
+el('importFile').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (file) handleImportFile(file);
+});
+el('btnScan').addEventListener('click', runScan);
+el('btnExportHtml').addEventListener('click', () => exportCleaned('html'));
+el('btnExportJson').addEventListener('click', () => exportCleaned('json'));

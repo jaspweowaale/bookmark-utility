@@ -1,6 +1,35 @@
 # Changelog
 
-## Unreleased (continued, 2026-12-03 second pass)
+## Unreleased (continued, 2026-12-03 third pass)
+
+- **Rebranded: Bookmark Utility, by Holistic Data.** New application icon
+  (the existing frog/JW icon-only mark from `N:\Logos`, original file
+  unchanged) replaces the placeholder blue circles in `icons/`, plus
+  master copies in `branding/`. Updated `manifest.json`, `dashboard.html`,
+  `README.md`.
+- **CORS proof-of-concept confirmed a plain-HTML portable app cannot do
+  reliable dead-link testing** (every cross-origin `fetch()` from a plain
+  page failed identically, working page and real 404 alike) — that
+  architecture is rejected, not pursued in reduced form.
+- **Two narrow adapter points added to the shared engine, zero behavior
+  change for the browser extension (36/36 unit tests still pass before
+  and after):** `src/linktest.js` exports `setHttpProbe()` (defaults to
+  the existing browser `fetch()` code, now named `browserFetchProbe`);
+  `src/storage.js` exports `setStorageBackend()` (defaults to the existing
+  IndexedDB code). Every classification/duplicate/import-export rule
+  stays in these same files for both distribution options — only the raw
+  network/storage primitive is swappable.
+- **Portable prototype built and runtime-verified against real external
+  sites**: a Go backend (`main.go`, embeds `portable-ui/` + `src/` via
+  `go:embed`) performs the actual HTTP HEAD/GET (unrestricted by browser
+  CORS) and persists scan results to a JSON file beside the executable.
+  Measured executable size: **10.52 MB** (not estimated). Verified
+  end-to-end: HEAD→GET fallback, GET-confirmed 404 classification,
+  private-address exclusion, and file-based result persistence all work
+  correctly through the real binary against real external hosts.
+  Security/lifecycle checklist and test results: `tests/PORTABLE_SECURITY.md`.
+- Go toolchain installed locally for this (`%USERPROFILE%\GoPortable\`,
+  portable zip, no admin/registry changes) — approved this session.
 
 - **Runtime-verified against the real extension for the first time**,
   using a new reusable test driver (`tests/cft-driver.ps1` + Chrome for

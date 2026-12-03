@@ -8,3 +8,9 @@ Thumbs.db
 
 # Stray logs (e.g. from the optional dev-only fixture server)
 *.log
+
+# Go build output (portable prototype) — built locally, not committed
+/bookmarkutility.exe
+/bookmark-utility-data/
+/go.sum
+

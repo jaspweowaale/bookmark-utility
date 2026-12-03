@@ -1,6 +1,6 @@
-# Bookmark Duplicate & Dead Link Finder
+# Bookmark Utility
 
-A small, local-only Chromium (Manifest V3) extension for finding **duplicate**
+By **Holistic Data**. A small, local-only Chromium (Manifest V3) extension for finding **duplicate**
 bookmarks and **dead** links (HTTP 404/410, GET-confirmed). No backend,
 telemetry, analytics, or third-party services. Nothing is modified until you
 explicitly ask it to.

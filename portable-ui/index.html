@@ -1,0 +1,59 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Bookmark Utility — Portable</title>
+<link rel="stylesheet" href="/portable-ui/style.css">
+<script>
+  window.__appErrors = [];
+  window.addEventListener('error', (e) => { window.__appErrors.push('error: ' + e.message + ' @ ' + e.filename + ':' + e.lineno); });
+  window.addEventListener('unhandledrejection', (e) => { window.__appErrors.push('unhandledrejection: ' + (e.reason && e.reason.message ? e.reason.message : e.reason)); });
+</script>
+</head>
+<body>
+<header>
+  <h1>Bookmark Utility — Portable</h1>
+  <button id="btnExit" class="exit-btn">Exit Application</button>
+</header>
+
+<main>
+  <section id="step-import">
+    <h2>1. Import a bookmarks file</h2>
+    <p>Export bookmarks from your browser first (its own "Export bookmarks" feature —
+       Bookmark Utility never reads your browser's live bookmarks directly). Then open
+       that exported file here.</p>
+    <input type="file" id="importFile" accept=".html,.htm,.json">
+    <p id="importSummary"></p>
+  </section>
+
+  <section id="step-scan" hidden>
+    <h2>2. Scan</h2>
+    <div class="counters" id="counters"></div>
+    <button id="btnScan">Scan for Dead Links</button>
+    <span class="progress" id="progress"></span>
+    <table id="resultsTable">
+      <thead>
+        <tr><th>Title</th><th>Folder</th><th>URL</th><th>Status</th><th>Dup?</th></tr>
+      </thead>
+      <tbody id="resultsBody"></tbody>
+    </table>
+  </section>
+
+  <section id="step-export" hidden>
+    <h2>3. Export</h2>
+    <p>Exports a <strong>new, separate file</strong> — your original imported file is never
+       overwritten. Importing the cleaned file into your browser may create duplicate
+       bookmarks rather than replacing your existing collection; check your browser's
+       import options.</p>
+    <label><input type="checkbox" id="exportExcludeBroken"> Exclude confirmed-dead links</label>
+    <label><input type="checkbox" id="exportExcludeDuplicates"> Exclude duplicates (keep first)</label>
+    <div>
+      <button id="btnExportHtml">Export as HTML</button>
+      <button id="btnExportJson">Export as JSON</button>
+    </div>
+  </section>
+</main>
+
+<script type="module" src="/portable-ui/app.js"></script>
+</body>
+</html>
