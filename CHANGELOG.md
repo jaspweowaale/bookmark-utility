@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-04 — permission grant completed; real defect found and fixed)
+
+- **Completed the last remaining human-only verification item**: one-time
+  optional-host-permission grant, done in a disposable branded-Chrome
+  profile (unpacked load via `chrome://extensions`, Developer Mode enabled
+  programmatically to save a step, native folder-picker and the permission
+  prompt itself both genuinely human-driven). `chrome.permissions.contains()`
+  confirmed `true` afterward.
+- **Found and fixed a real, release-blocking defect while doing this**:
+  `dashboard.css`'s `.modal-overlay` rendered on *every* dashboard load,
+  full-viewport, blocking all interaction, regardless of the element's
+  `hidden` attribute — an author CSS rule (`display: flex`) always beats the
+  browser's own default `[hidden]{display:none}` rule, specificity
+  notwithstanding. Never caught before because every prior automated
+  verification clicked through it via `element.click()`, which doesn't
+  depend on visual rendering. Fixed with one added rule,
+  `.modal-overlay[hidden] { display: none; }`. Verified both directions
+  (hides when hidden, still shows when legitimately triggered) and via a
+  real human-driven scan afterward. Full detail, reproduction evidence:
+  `FUNCTIONAL_VERIFICATION_MATRIX.md`'s "Real defect found and fixed" section.
+- **Real-network dead-link scanning verified live in the extension for the
+  first time**, converting the matrix's last "Blocked" rows to "Verified":
+  3 real `chrome.bookmarks`-seeded public URLs (`example.com`) correctly
+  classified as Working (200, HEAD), Redirected (plain-language explanation
+  shown), and Dead link — confirmed (404, **method: GET**, proving the
+  GET-confirmation step actually ran). Redirect classification is now
+  verified live through the extension, not just unit-tested.
+- Full unit suite re-run after the CSS fix: **38/38, 0 regressions**
+  (expected for a pure CSS change).
+- `CONSOLIDATED_INTERACTIVE_CHECKLIST.md` updated: the one remaining
+  human-only item is resolved, not outstanding.
+
 ## Unreleased (continued, 2026-12-03 seventh pass — security delta review + Edge compatibility)
 
 - **Security delta review** of every shipped-code change since the last

@@ -1,5 +1,18 @@
 # Consolidated human-interactive checklist
 
+## Resolved, 2026-12-04 — the one remaining item is done
+
+The permission grant below was completed by a real human click in a
+disposable branded-Chrome profile. `chrome.permissions.contains()` confirmed
+`true` afterward; a real "Test All" click against 3 real `chrome.bookmarks`
+entries produced correct live-network results (Working/Redirected/Dead-
+confirmed, see `FUNCTIONAL_VERIFICATION_MATRIX.md`). While completing this,
+a real, release-blocking CSS defect was found and fixed (the dashboard's
+modal overlay rendered on every load regardless of its `hidden` attribute,
+blocking the entire UI) — see that same doc's "Real defect found and fixed"
+section. The steps below are preserved as a historical record of what was
+done, not as an outstanding task.
+
 ## Reduced to one genuine human-only item, 2026-12-03
 
 Of the four items originally listed here, three have since been resolved
