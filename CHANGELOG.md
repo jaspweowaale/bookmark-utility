@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-04 fourth pass — portable cleaning-workflow assessment, design only)
+
+- **Assessment only, nothing implemented**: inspected the portable
+  application against the target workflow "import → scan → identify dead
+  links and duplicates → mark unwanted entries → review proposed
+  exclusions → export cleaned file." Full findings:
+  `PORTABLE_CLEANING_WORKFLOW_ASSESSMENT_20261204.md`.
+- **Real gap found against the original agreed spec** (`N:\plans\melodic-crunching-ritchie.md`
+  item 2, "user manually picks which copy(ies) to keep, per group"): the
+  extension's Duplicates tab already implements this correctly
+  (per-group radio picker); the portable utility's equivalent section is
+  read-only and `exportCleaned()` hardcodes "keep first occurrence" with
+  no user choice. Elevated to highest priority in the proposed design.
+- **Real gap found, cross-cutting both products**: export filtering
+  (`exportCleaned()`/`getExportEntries()`) never consults
+  `manualVerificationByUrl` — a manual "OK" override does not protect an
+  entry from blanket dead-link exclusion, and a manual "Broken" mark has
+  no effect on export filtering either.
+- Confirmed already-satisfied, needing no change: the "never auto-confirm
+  uncertain results as dead" constraint (`isConfirmedBroken()` already
+  requires GET-confirmed 404/410 specifically); folder hierarchy/order/
+  metadata preservation on export; original-file overwrite protection
+  (structural, not just conventional).
+- Proposed minimum design (not built): an in-memory, non-persistent
+  per-entry exclusion set populated by a duplicate keep-picker (ported from
+  the extension) and per-row exclude checkboxes, plus an always-visible
+  review summary before export — explicitly avoiding any new persistent
+  store, new dependency, or modal (to sidestep the `[hidden]` CSS class of
+  bug found earlier this session if that pattern is ever reused).
+
 ## Unreleased (continued, 2026-12-04 third pass — portable Stop Scan available in Simple mode)
 
 - **Part A, authorized correction**: removed the `advanced-only` class from
