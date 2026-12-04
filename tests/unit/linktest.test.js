@@ -1,5 +1,5 @@
 import { test, assert, assertEqual } from '../harness.js';
-import { classify, isExcludedHost, isConfirmedBroken, testOneUrl, runLinkTests } from '../../src/linktest.js';
+import { classify, isExcludedHost, isConfirmedBroken, isExcludedAsBroken, testOneUrl, runLinkTests } from '../../src/linktest.js';
 
 test('classify: 404/410 are distinct from generic 4xx', () => {
   assertEqual(classify(404, false), 'not-found');
@@ -33,6 +33,30 @@ test('isConfirmedBroken: only true for GET-confirmed 404/410', () => {
   assert(!isConfirmedBroken({ classification: 'not-found', method: 'HEAD' }));
   assert(!isConfirmedBroken({ classification: 'other-error', method: 'GET' }));
   assert(!isConfirmedBroken(null));
+});
+
+test('isExcludedAsBroken: manual "ok" protects a GET-confirmed dead result', () => {
+  const dead = { classification: 'not-found', method: 'GET' };
+  assert(isExcludedAsBroken(dead, null), 'sanity check: excluded with no manual record');
+  assert(!isExcludedAsBroken(dead, { url: 'x', state: 'ok' }), 'manual OK must override automated confirmed-dead');
+});
+
+test('isExcludedAsBroken: manual "broken" excludes even when not automated-confirmed', () => {
+  const working = { classification: 'working', method: 'HEAD' };
+  const untested = null;
+  assert(!isExcludedAsBroken(working, null));
+  assert(isExcludedAsBroken(working, { url: 'x', state: 'broken' }), 'manual Broken must exclude even an automated-working result');
+  assert(isExcludedAsBroken(untested, { url: 'x', state: 'broken' }), 'manual Broken must exclude even an untested (null) result');
+});
+
+test('isExcludedAsBroken: "unverified" or missing manual record falls back to isConfirmedBroken unchanged', () => {
+  const dead = { classification: 'not-found', method: 'GET' };
+  const uncertain = { classification: 'connection-failed', method: 'GET' };
+  const untested = null;
+  assertEqual(isExcludedAsBroken(dead, { url: 'x', state: 'unverified' }), isConfirmedBroken(dead));
+  assertEqual(isExcludedAsBroken(dead, undefined), isConfirmedBroken(dead));
+  assert(!isExcludedAsBroken(uncertain, null), 'uncertain/connection-failed must never be excluded without an explicit manual Broken mark');
+  assert(!isExcludedAsBroken(untested, null), 'untested (null result) must never be excluded without an explicit manual Broken mark');
 });
 
 // --- testOneUrl with a mocked fetch (no network) ---------------------------

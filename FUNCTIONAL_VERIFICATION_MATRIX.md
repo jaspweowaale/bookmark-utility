@@ -119,10 +119,60 @@ exposes the Location header for a cross-origin manual redirect) — a
 materially larger change than warranted here, consistent with the original
 assessment. **Not fixed, not recommended as a release blocker.**
 
+## Manual-verification export defect — found 2026-12-04 (Part B assessment), fixed 2026-12-04 (Task 5)
+
+**Both distribution options.** `getExportEntries()` (extension, `dashboard.js`)
+and `exportCleaned()` (portable, `app.js`) previously decided "exclude
+confirmed-broken" using `linktest.isConfirmedBroken(resultsByUrl[e.url])`
+alone — a manual verification override (`manualVerificationByUrl`, already
+persisted and already shown in the UI) was never consulted. A user who
+manually marked a false-positive "OK" had no way to protect that entry from
+the blanket exclusion checkbox; a manual "Broken" mark had no effect either.
+
+**Fix**: one new shared function, `isExcludedAsBroken(result, manualRecord)`
+in `src/linktest.js` — manual `'ok'`/`'broken'` takes precedence either
+direction; `'unverified'`/no record falls back to `isConfirmedBroken()`
+unchanged. Both export call sites updated to use it (one line each). No
+other `isConfirmedBroken()` call site touched (Simple-mode dead-only
+filter, auto-remove, flag-selected all remain on automated classification
+only, correctly out of scope — this was an export-filtering defect only).
+
+**Live-verified, both products, both JSON and HTML (extension) / JSON
+(portable, same shared generation function as HTML so not independently
+re-checked), real disposable Chrome, real downloaded files read from disk**:
+
+| Round | excludeBroken | excludeDuplicates | Result |
+|---|---|---|---|
+| 1 (baseline) | off | off | All entries present, unchanged — confirms "Export All" (no exclusions) is unaffected |
+| 2 | on | off | GET-confirmed-dead entry with manual "ok" **kept**; automated-working entry with manual "broken" **excluded**; baseline confirmed-dead (no override) **excluded**; duplicates untouched |
+| 3 | on | on | Same broken-exclusion behavior as round 2, composed correctly with duplicate de-duplication (first occurrence kept) |
+
+Export counts matched exactly in every round (no drift between what the UI
+implied and what the generated file contained). Folder hierarchy/path and
+`testResult` metadata preserved in every round. Original scan evidence
+(`resultsByUrl`) and manual records were only read, never mutated.
+Regression: JS unit suite 41/41 (3 new targeted tests added for
+`isExcludedAsBroken`), Go test suite fresh run `ok bookmarkutility 1.103s`
+(unaffected — no `.go` file changed). Portable exe rebuilt — new SHA-256
+`9955E196BBEDBAE3B424442F9102FA740F0919D6D35A5EAF8B1AFB9E0B728B88`,
+7,613,440 bytes.
+
+**Environment note, not a product defect**: verifying rounds 2 and 3 for
+the portable utility required a fresh disposable profile each time —
+Chrome's own "multiple automatic downloads" protection silently blocks a
+second script-triggered download from the same origin/profile without a
+fresh page/profile in between (confirmed via `chrome://downloads` showing
+no second entry at all, not even a blocked one). Round 1 proved the full
+real-click → real-file path end-to-end; rounds 2/3 repeated that same full
+path in fresh profiles rather than working around it.
+
 ## Security — delta review, 2026-12-04 (Stop-Scan addition, since commit b13559e)
 
 Reviewed the full diff (`dashboard/dashboard.html`, `dashboard/dashboard.js`)
-via `git diff`. **No new findings.** The new button is static markup
+via `git diff`. **No new findings.** (See also the separate data-integrity/
+security review for the 2026-12-04 manual-verification export fix, directly
+above this section: pure data-selection logic, no new I/O/mutation/
+permission, no injection surface change, single shared implementation.) The new button is static markup
 (`textContent` only, no `innerHTML`); its click handler sets the same
 pre-existing `stopRequested` flag `testEntries()` already polled, introducing
 no new state, API surface, permission, or network path. The `try/finally`

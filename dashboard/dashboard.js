@@ -652,7 +652,7 @@ function getExportEntries({ excludeBroken, excludeDuplicates, sourceEntries }) {
   const seenUrls = new Set();
   return sourceEntries.filter((e) => {
     if (e.isFolder) return true;
-    if (excludeBroken && linktest.isConfirmedBroken(resultsByUrl[e.url])) return false;
+    if (excludeBroken && linktest.isExcludedAsBroken(resultsByUrl[e.url], manualVerificationByUrl[e.url])) return false;
     if (excludeDuplicates) {
       if (seenUrls.has(e.url)) return false;
       seenUrls.add(e.url);

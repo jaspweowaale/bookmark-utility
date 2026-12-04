@@ -145,6 +145,18 @@ export function isConfirmedBroken(result) {
   return !!result && (result.classification === 'not-found' || result.classification === 'gone') && result.method === 'GET';
 }
 
+// Export-exclusion decision for "exclude broken" filtering, both
+// distribution options. An explicit manual verdict ('ok'/'broken') is the
+// user's own authoritative decision and overrides the automated
+// classification either way; 'unverified' or no record at all falls back
+// to isConfirmedBroken() unchanged, so anything uncertain or untested stays
+// protected exactly as before. Never mutates `result`/`manualRecord`.
+export function isExcludedAsBroken(result, manualRecord) {
+  if (manualRecord && manualRecord.state === 'ok') return false;
+  if (manualRecord && manualRecord.state === 'broken') return true;
+  return isConfirmedBroken(result);
+}
+
 // entries: [{ url, ... }]. onResult(entry, result) is called as each completes.
 // shouldStop() is polled between dispatches so callers can cancel a run.
 export function runLinkTests(entries, { concurrency = 5, perDomainLimit = 2, timeoutMs = 10000, onResult = () => {}, shouldStop = () => false } = {}) {

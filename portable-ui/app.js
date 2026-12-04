@@ -306,7 +306,7 @@ function exportCleaned(format) {
   const excludeDuplicates = el('exportExcludeDuplicates').checked;
   const seenUrls = new Set();
   const entries = bookmarkEntries.filter((e) => {
-    if (excludeBroken && linktest.isConfirmedBroken(resultsByUrl[e.url])) return false;
+    if (excludeBroken && linktest.isExcludedAsBroken(resultsByUrl[e.url], manualVerificationByUrl[e.url])) return false;
     if (excludeDuplicates) {
       if (seenUrls.has(e.url)) return false;
       seenUrls.add(e.url);

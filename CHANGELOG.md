@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-04 fifth pass — manual-verification export defect fixed, both products)
+
+- **Fixed the manual-verification export defect identified in
+  `PORTABLE_CLEANING_WORKFLOW_ASSESSMENT_20261204.md`**: export-exclusion
+  filtering (`getExportEntries()` in the extension, `exportCleaned()` in
+  the portable utility) previously ignored manual verification entirely
+  when deciding "exclude confirmed-broken." Added one new shared function,
+  `isExcludedAsBroken(result, manualRecord)` (`src/linktest.js`): an
+  explicit manual `'ok'`/`'broken'` verdict now takes precedence over the
+  automated classification either direction; `'unverified'`/no record
+  falls back to the existing `isConfirmedBroken()` unchanged, so uncertain
+  and untested results remain exactly as protected as before. One-line
+  change at each of the two export call sites; no other `isConfirmedBroken()`
+  call site touched (auto-remove, Simple-mode filter, flag-selected are
+  unaffected, correctly out of scope).
+- 3 new targeted unit tests (`tests/unit/linktest.test.js`) for the new
+  function; full suite now 41/41.
+- Rebuilt the portable release exe — new SHA-256
+  `9955E196BBEDBAE3B424442F9102FA740F0919D6D35A5EAF8B1AFB9E0B728B88`,
+  7,613,440 bytes.
+- **Live-verified, both products, real disposable Chrome, real downloaded
+  files**: baseline export (no exclusions) unaffected; manual "ok"
+  protects a GET-confirmed-dead entry from exclusion; manual "broken"
+  excludes an automated-working entry; duplicate-filter interaction
+  composes correctly with the fix in place; export counts matched exactly
+  in every round; hierarchy/path/metadata preserved. Full detail:
+  `FUNCTIONAL_VERIFICATION_MATRIX.md`'s new "Manual-verification export
+  defect" section.
+- Regression: Go test suite fresh run `ok bookmarkutility 1.103s`
+  (unaffected, no `.go` file changed).
+- Data-integrity/security review: pure data-selection logic, no new I/O,
+  no mutation of `resultsByUrl`/`manualVerificationByUrl`, no new
+  permission or network surface, no change to HTML-escaping/generation
+  functions.
+
 ## Unreleased (continued, 2026-12-04 fourth pass — portable cleaning-workflow assessment, design only)
 
 - **Assessment only, nothing implemented**: inspected the portable
