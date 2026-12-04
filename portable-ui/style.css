@@ -5,7 +5,11 @@ header h1 { font-size: 16px; margin: 0; flex: 1; }
 .exit-btn { padding: 6px 12px; cursor: pointer; }
 .donation-footer { padding: 8px 16px 14px; margin: 0; color: #888; font-size: 11px; text-align: center; }
 .donation-footer a { color: #888; }
-main { padding: 16px; max-width: 920px; margin: 0 auto; }
+/* Uses the real available window width (no artificial cap) -- a 3,000+
+   row real-world collection needs the room; a small sample set still looks
+   fine since every element inside sizes from its own content, not main's
+   width. */
+main { padding: 16px 24px; width: 100%; }
 
 /* Each numbered workflow stage reads as its own card, so the four-stage
    cleaning flow (import -> scan -> clean -> review/export) is visually
@@ -57,6 +61,19 @@ h3 { font-size: 12px; margin: 0 0 6px; }
   border-radius: 4px;
 }
 .action-bar #selectedCount { font-size: 12px; font-weight: 600; color: #333; margin-right: 4px; }
+.action-bar #simpleSearchFilter { margin-left: auto; padding: 5px 8px; min-width: 240px; }
+
+/* Bounded, independently scrollable results area: with a few thousand rows
+   the table itself must stop growing the whole page, or the action bar
+   above it (already sticky to the viewport) and everything in steps 3-4
+   below it become a long scroll away. A fixed viewport-relative height
+   keeps both ends of the workflow reachable regardless of collection size. */
+.results-scroll {
+  max-height: 60vh;
+  overflow-y: auto;
+  border: 1px solid #eee;
+  border-radius: 4px;
+}
 
 /* Deliberately NOT table-layout:fixed: Simple Mode shows 5 columns, Advanced
    Mode shows 11 (6 more) -- any fixed percentage split sized for one count
@@ -66,8 +83,12 @@ h3 { font-size: 12px; margin: 0 0 6px; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
 th, td { border-bottom: 1px solid #eee; padding: 5px 6px; text-align: left; vertical-align: top; }
 th { background: #f7f7f7; font-weight: 600; }
+/* Sticky within .results-scroll (its nearest scrolling ancestor), not the
+   page -- keeps column headings visible while scrolling a long table
+   without fighting the action bar's own page-level sticky position. */
+thead th { position: sticky; top: 0; z-index: 2; }
 th.col-select { white-space: nowrap; }
-td.url, td.title { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.url, td.title { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Visually distinguishes a selected row, independent of (and layered on
    top of) the status-badge colors in that same row. Neutral blue, not
@@ -85,6 +106,7 @@ tr.row-selected:hover { background: #dcebf8; }
   font-weight: 600;
   background: #eee;
   color: #444;
+  white-space: nowrap;
 }
 .status-working > div:first-child { background: #e3f6e8; color: #0a7d2c; }
 .status-redirected > div:first-child { background: #fcf2d9; color: #8a6d00; }
