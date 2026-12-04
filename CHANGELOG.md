@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-04 third pass — portable Stop Scan available in Simple mode)
+
+- **Part A, authorized correction**: removed the `advanced-only` class from
+  `portable-ui/index.html`'s `#btnStopScan`, making it visible in Simple
+  mode (previously Advanced-only, the one noted inconsistency from the
+  prior pass). No change to the cancellation mechanism itself
+  (`portable-ui/app.js`'s `scanStopRequested`/`scanActive` untouched).
+  Rebuilt the release exe to embed the change — new SHA-256
+  `443B6D9C77C8FB3C822F614242A0E5D98EEEC48BCFA491F48B9AAE2694AAD57A`,
+  7,612,928 bytes.
+- Live-verified in Simple mode, real disposable Chrome + the real built
+  exe, using the existing `tests/fixtures/scan-cancel-fixture.html`: Stop
+  Scan correctly appears during an active scan without switching modes;
+  clean cancellation (2 in-flight settled as real results, 8 never-
+  dispatched stayed "Not checked yet"); normal full completion of a
+  follow-up scan. Regression: Go test suite fresh run `ok bookmarkutility
+  1.156s`, JS unit suite 38/38 — both unaffected (no logic file changed).
+
 ## Unreleased (continued, 2026-12-04 second pass — extension Stop Scan, closing the cancellation parity gap)
 
 - **Added a Stop Scan control to the browser extension**, closing the one
