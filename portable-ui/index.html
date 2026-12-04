@@ -18,8 +18,8 @@
 </header>
 
 <main>
-  <section id="step-import">
-    <h2>1. Import a bookmarks file</h2>
+  <section id="step-import" class="workflow-step">
+    <h2>1. Import bookmarks</h2>
     <p>Export bookmarks from your browser first (its own "Export bookmarks" feature —
        Bookmark Utility never reads your browser's live bookmarks directly). Then open
        that exported file here.</p>
@@ -27,14 +27,19 @@
     <p id="importSummary"></p>
   </section>
 
-  <section id="step-scan" hidden>
-    <h2>2. Scan</h2>
+  <section id="step-scan" class="workflow-step" hidden>
+    <h2>2. Scan bookmarks</h2>
     <div class="counters" id="counters"></div>
-    <label class="simple-only"><input type="checkbox" id="simpleDeadOnlyFilter"> Show dead links only</label>
-    <button id="btnScan">Scan for Dead Links</button>
-    <button id="btnStopScan" hidden>Stop Scan</button>
-    <button id="btnRetestFailed" class="advanced-only">Retest Failed</button>
-    <span class="progress" id="progress"></span>
+    <div class="scan-controls">
+      <button id="btnScan" class="btn-primary">Scan for Dead Links</button>
+      <button id="btnStopScan" hidden>Stop Scan</button>
+      <button id="btnRetestFailed" class="advanced-only">Retest Failed</button>
+      <span class="progress" id="progress"></span>
+    </div>
+    <div class="simple-only scan-filters">
+      <label><input type="checkbox" id="simpleDeadOnlyFilter"> Show dead links only</label>
+      <label><input type="checkbox" id="simpleDupOnlyFilter"> Show duplicates only</label>
+    </div>
     <table id="resultsTable">
       <thead>
         <tr>
@@ -49,16 +54,26 @@
     </table>
   </section>
 
-  <section id="step-duplicates" class="advanced-only" hidden>
-    <h2>Duplicates</h2>
-    <p>Duplicate URLs may exist intentionally in different folders — nothing here is removed
-       automatically or changes your imported entries. Pick which copy to keep per group, or
-       keep all copies; your choice only affects what "Export Cleaned" below leaves out.</p>
-    <div id="duplicatesList"></div>
+  <section id="step-clean" class="workflow-step" hidden>
+    <h2>3. Clean bookmarks</h2>
+    <div class="clean-options">
+      <label><input type="checkbox" id="exportExcludeBroken"> Exclude confirmed dead links <span class="count-badge" id="deadCountLabel"></span></label>
+      <label class="simple-only"><input type="checkbox" id="simpleDupExclude"> Exclude extra duplicate copies <span class="count-badge" id="dupCountLabel"></span></label>
+      <p class="scan-defaults-note simple-only">Keeps the first copy found in each duplicate
+         group and excludes the rest. Switch to Advanced Mode below to choose a specific
+         copy per group instead.</p>
+    </div>
+    <div id="step-duplicates" class="advanced-only" hidden>
+      <h3>Duplicates — pick which copy to keep</h3>
+      <p>Duplicate URLs may exist intentionally in different folders — nothing here is removed
+         automatically or changes your imported entries. Pick which copy to keep per group, or
+         keep all copies; your choice only affects what "Export Cleaned" below leaves out.</p>
+      <div id="duplicatesList"></div>
+    </div>
   </section>
 
-  <section id="step-export" hidden>
-    <h2>3. Export</h2>
+  <section id="step-export" class="workflow-step" hidden>
+    <h2>4. Review and export</h2>
     <p>Exports a <strong>new, separate file</strong> — your original imported file is never
        overwritten. Importing an exported file into your browser may create duplicate
        bookmarks rather than replacing your existing collection; check your browser's
@@ -66,18 +81,13 @@
 
     <div id="exclusionReview"></div>
 
-    <div class="advanced-only">
-      <label><input type="checkbox" id="exportExcludeBroken"> Mark all confirmed-dead links for exclusion</label>
-      <p class="scan-defaults-note">Duplicates are marked individually per group above, not here —
-         pick a keeper (or "keep all copies") for each group you want to review.</p>
-      <label><input type="checkbox" id="approveExclusions"> I have reviewed the exclusions above and approve them</label>
-      <div>
-        <button id="btnExportCleanedHtml" disabled>Export Cleaned as HTML</button>
-        <button id="btnExportCleanedJson" disabled>Export Cleaned as JSON</button>
-      </div>
+    <label><input type="checkbox" id="approveExclusions"> I have reviewed the exclusions above and approve them</label>
+    <div class="export-row">
+      <button id="btnExportCleanedHtml" class="btn-primary" disabled>Export Cleaned as HTML</button>
+      <button id="btnExportCleanedJson" class="btn-primary" disabled>Export Cleaned as JSON</button>
     </div>
 
-    <div>
+    <div class="export-row">
       <button id="btnExportHtml">Export All as HTML</button>
       <button id="btnExportJson">Export All as JSON</button>
     </div>

@@ -1,33 +1,102 @@
 * { box-sizing: border-box; }
-body { font: 13px/1.4 system-ui, -apple-system, sans-serif; margin: 0; color: #1a1a1a; }
-header { padding: 10px 16px; border-bottom: 1px solid #ddd; display: flex; align-items: center; gap: 20px; }
+body { font: 13px/1.4 system-ui, -apple-system, sans-serif; margin: 0; color: #1a1a1a; background: #f3f4f6; }
+header { padding: 10px 16px; border-bottom: 1px solid #ddd; display: flex; align-items: center; gap: 20px; background: #fff; }
 header h1 { font-size: 16px; margin: 0; flex: 1; }
 .exit-btn { padding: 6px 12px; cursor: pointer; }
 .donation-footer { padding: 8px 16px 14px; margin: 0; color: #888; font-size: 11px; text-align: center; }
 .donation-footer a { color: #888; }
-main { padding: 12px 16px; }
-section { margin-bottom: 20px; }
-h2 { font-size: 14px; }
-.counters { display: flex; gap: 16px; color: #444; font-size: 12px; margin-bottom: 8px; }
-.progress { font-size: 12px; color: #444; margin-left: 8px; }
+main { padding: 16px; max-width: 920px; margin: 0 auto; }
+
+/* Each numbered workflow stage reads as its own card, so the four-stage
+   cleaning flow (import -> scan -> clean -> review/export) is visually
+   unambiguous even though Simple Mode now surfaces all four. */
+.workflow-step {
+  background: #fff;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+  padding: 14px 18px 18px;
+  margin-bottom: 16px;
+}
+h2 { font-size: 14px; margin: 0 0 10px; padding-bottom: 8px; border-bottom: 1px solid #eee; }
+h3 { font-size: 12px; margin: 0 0 6px; }
+
+.counters {
+  display: flex;
+  gap: 28px;
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  background: #f7f8fa;
+  border: 1px solid #eee;
+  border-radius: 4px;
+}
+.counters .stat { display: flex; flex-direction: column; gap: 2px; }
+.counters .stat-label { font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: .02em; }
+.counters .stat-value { font-size: 18px; font-weight: 600; }
+
+.scan-controls { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.scan-filters { display: flex; gap: 18px; margin-bottom: 8px; font-size: 12px; }
+.progress { font-size: 12px; color: #444; margin-left: 4px; }
+
+/* Deliberately NOT table-layout:fixed: Simple Mode shows 5 columns, Advanced
+   Mode shows 11 (6 more) -- any fixed percentage split sized for one count
+   cramps the other. Auto layout lets each mode size columns from its own
+   actual visible content; only title/url (the two columns long enough to
+   need it) get an explicit cap + ellipsis, same as before this pass. */
 table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
-th, td { border-bottom: 1px solid #eee; padding: 4px 6px; text-align: left; vertical-align: top; }
-th { background: #f7f7f7; }
-td.url, td.title { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status-working { color: #0a7d2c; }
-.status-redirected { color: #8a6d00; }
-.status-not-found, .status-gone { color: #b00020; font-weight: 600; }
-.status-other-error { color: #b06000; }
-.status-connection-failed { color: #777; }
-.status-skipped, .status-untested { color: #999; }
-.cell-status .explain { font-size: 11px; color: #666; font-weight: normal; margin-top: 2px; }
-button { padding: 5px 10px; cursor: pointer; }
+th, td { border-bottom: 1px solid #eee; padding: 5px 6px; text-align: left; vertical-align: top; }
+th { background: #f7f7f7; font-weight: 600; }
+td.url, td.title { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Status cell reads as a small readable badge rather than plain colored
+   text, per the usability-correction request for clearer status indicators. */
+.cell-status > div:first-child {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #eee;
+  color: #444;
+}
+.status-working > div:first-child { background: #e3f6e8; color: #0a7d2c; }
+.status-redirected > div:first-child { background: #fcf2d9; color: #8a6d00; }
+.status-not-found > div:first-child, .status-gone > div:first-child { background: #fbe1e4; color: #b00020; }
+.status-other-error > div:first-child { background: #fde8d4; color: #b06000; }
+.status-connection-failed > div:first-child { background: #ececec; color: #777; }
+.status-skipped > div:first-child, .status-untested > div:first-child { background: #ececec; color: #999; }
+.cell-status .explain { font-size: 11px; color: #666; font-weight: normal; margin-top: 3px; }
+
+button { padding: 6px 12px; cursor: pointer; border: 1px solid #ccc; border-radius: 4px; background: #f7f7f7; font: inherit; }
+button:hover:not(:disabled) { background: #eee; }
+button:disabled { cursor: default; opacity: .55; }
+.btn-primary { background: #1a5fb4; border-color: #1a5fb4; color: #fff; }
+.btn-primary:hover:not(:disabled) { background: #164a8e; }
 .mode-toggle { padding: 6px 12px; cursor: pointer; }
-.scan-defaults-note { color: #555; font-size: 12px; max-width: 640px; }
+.export-row { margin-top: 8px; display: flex; gap: 8px; }
+
+.clean-options { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+.clean-options > label { font-size: 13px; }
+.count-badge { color: #666; font-size: 12px; }
+.scan-defaults-note { color: #555; font-size: 12px; max-width: 640px; margin: 0; }
+
 #duplicatesList .group { border: 1px solid #ddd; border-radius: 4px; padding: 8px; margin-bottom: 10px; }
 #duplicatesList .group h3 { font-size: 12px; margin: 0 0 6px; word-break: break-all; }
 #duplicatesList .group ul { list-style: none; margin: 0; padding: 0; }
 #duplicatesList .group li { padding: 2px 0; font-size: 12px; }
+
+/* Prominent scan/review summary: label-above-value rows, laid out in a row
+   rather than a plain sentence, per the usability-correction request. */
+.review-summary {
+  display: flex;
+  gap: 28px;
+  margin: 0 0 10px;
+  padding: 10px 14px;
+  background: #f7f8fa;
+  border: 1px solid #eee;
+  border-radius: 4px;
+}
+.review-summary dt { font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: .02em; margin: 0; }
+.review-summary dd { font-size: 18px; font-weight: 600; margin: 2px 0 0; }
 #exclusionReview ul { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
 
 body[data-mode="simple"] .advanced-only { display: none !important; }

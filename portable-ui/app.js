@@ -58,6 +58,7 @@ let duplicateGroups = [];
 let duplicateCountByUrl = new Map();
 let uiMode = 'simple'; // never persisted — every load starts Simple, same rule as the browser extension
 let simpleDeadOnlyFilter = false;
+let simpleDupOnlyFilter = false;
 let scanStopRequested = false;
 let scanActive = false;
 
@@ -85,6 +86,61 @@ let exclusionOverrideById = new Map();
 let dupExcludeIds = new Set();
 let exclusionsApproved = false;
 
+// Simple Mode's single bulk duplicate toggle, and which groups are exempt
+// from it because Advanced Mode's per-group picker already made an explicit
+// choice for them (in either direction, including an explicit "keep all").
+// An explicit Advanced decision is authoritative and survives the bulk
+// toggle being flipped on/off, exactly like exclusionOverrideById already
+// is for per-row decisions — this is the same precedence rule applied one
+// level up, so switching modes never silently overwrites a deliberate
+// per-group choice with the bulk default.
+let simpleDupExclude = false;
+let explicitDupGroupUrls = new Set();
+
+// Default rule behind Simple Mode's bulk duplicate toggle: keep the first
+// entry encountered in each group, exclude the rest. Only touches groups
+// without an explicit Advanced-mode decision already recorded.
+function applySimpleDuplicateDefault() {
+  for (const g of duplicateGroups) {
+    if (explicitDupGroupUrls.has(g.url)) continue;
+    const [first, ...rest] = g.entries;
+    if (simpleDupExclude) {
+      dupExcludeIds.delete(first.id);
+      for (const e of rest) dupExcludeIds.add(e.id);
+    } else {
+      for (const e of g.entries) dupExcludeIds.delete(e.id);
+    }
+  }
+}
+
+// How many entries the Simple Mode bulk toggle currently affects — excludes
+// groups already decided explicitly in Advanced Mode, so the count shown
+// next to the checkbox always matches what ticking it would actually do.
+function countSimpleDuplicateCandidates() {
+  let n = 0;
+  for (const g of duplicateGroups) {
+    if (explicitDupGroupUrls.has(g.url)) continue;
+    n += g.entries.length - 1;
+  }
+  return n;
+}
+
+// Shared by both modes: how many entries "Exclude confirmed dead links"
+// would currently affect, respecting manual verification exactly like
+// isExcluded() does.
+function countDeadCandidates() {
+  let n = 0;
+  for (const e of bookmarkEntries) {
+    if (linktest.isExcludedAsBroken(resultsByUrl[e.url], manualVerificationByUrl[e.url])) n++;
+  }
+  return n;
+}
+
+function updateCountLabels() {
+  el('deadCountLabel').textContent = `(${countDeadCandidates()})`;
+  el('dupCountLabel').textContent = `(${countSimpleDuplicateCandidates()})`;
+}
+
 function isExcluded(entry) {
   const override = exclusionOverrideById.get(entry.id);
   if (override === 'keep') return false;
@@ -109,14 +165,29 @@ function invalidateApproval() {
 }
 
 function renderExclusionReview() {
+  updateCountLabels();
   const container = el('exclusionReview');
   const excluded = bookmarkEntries.filter((e) => isExcluded(e));
   container.textContent = '';
-  const headline = document.createElement('p');
-  headline.textContent = excluded.length === 0
-    ? 'No entries are currently marked for exclusion — Export Cleaned would match Export All.'
-    : `${excluded.length} entr${excluded.length === 1 ? 'y is' : 'ies are'} currently marked for exclusion from the cleaned export.`;
-  container.appendChild(headline);
+
+  // Always-visible, both modes — the three-count summary a user needs to
+  // decide whether to approve the cleaned export, independent of whether
+  // they ever open the itemized (advanced-only) reason list below it.
+  const summary = document.createElement('dl');
+  summary.className = 'review-summary';
+  for (const [label, value] of [
+    ['Original bookmarks', bookmarkEntries.length],
+    ['Excluded bookmarks', excluded.length],
+    ['Bookmarks to export', bookmarkEntries.length - excluded.length],
+  ]) {
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    dd.textContent = String(value);
+    summary.appendChild(dt);
+    summary.appendChild(dd);
+  }
+  container.appendChild(summary);
   if (excluded.length === 0) return;
   const ul = document.createElement('ul');
   ul.className = 'advanced-only';
@@ -140,6 +211,7 @@ function applyMode() {
   el('modeToggle').textContent = uiMode === 'simple' ? 'Switch to Advanced Mode' : 'Switch to Simple Mode';
   renderResultsTable();
   renderDuplicates();
+  renderExclusionReview();
 }
 
 el('modeToggle').addEventListener('click', () => {
@@ -221,6 +293,10 @@ function renderDuplicates() {
           if (e.id !== keepId) dupExcludeIds.add(e.id);
         }
       }
+      // An explicit Advanced-mode Apply (even choosing "keep all") takes this
+      // group out of Simple Mode's bulk toggle from now on — see
+      // explicitDupGroupUrls' definition above.
+      explicitDupGroupUrls.add(group.url);
       invalidateApproval();
       renderExclusionReview();
       renderResultsTable();
@@ -247,9 +323,15 @@ async function handleImportFile(file) {
   // exclusion decisions from a previous file would be meaningless here.
   exclusionOverrideById = new Map();
   dupExcludeIds = new Set();
+  explicitDupGroupUrls = new Set();
   recomputeDuplicates();
+  // Reapplies the Simple Mode bulk toggle (if already checked) against the
+  // newly computed groups — mirrors how "Exclude confirmed dead links"
+  // already persists its checked state across a new import.
+  applySimpleDuplicateDefault();
   el('importSummary').textContent = `Imported ${bookmarkEntries.length} bookmark(s). Your original file was only read, never modified.`;
   el('step-scan').hidden = false;
+  el('step-clean').hidden = false;
   el('step-duplicates').hidden = false;
   el('step-export').hidden = false;
   renderCounters();
@@ -260,13 +342,38 @@ async function handleImportFile(file) {
 }
 
 function renderCounters() {
-  const uniqueUrls = new Set(bookmarkEntries.map((e) => e.url)).size;
-  el('counters').textContent = `Bookmarks: ${bookmarkEntries.length}  Unique URLs: ${uniqueUrls}  Duplicate groups: ${duplicateGroups.length}`;
+  const working = bookmarkEntries.reduce(
+    (n, e) => n + ((resultsByUrl[e.url] && resultsByUrl[e.url].classification === 'working') ? 1 : 0), 0);
+  const dead = bookmarkEntries.reduce((n, e) => n + (linktest.isConfirmedBroken(resultsByUrl[e.url]) ? 1 : 0), 0);
+  const container = el('counters');
+  container.textContent = '';
+  for (const [label, value] of [
+    ['Bookmarks', bookmarkEntries.length],
+    ['Working', working],
+    ['Dead links', dead],
+    ['Duplicate groups', duplicateGroups.length],
+  ]) {
+    const stat = document.createElement('div');
+    stat.className = 'stat';
+    const l = document.createElement('div');
+    l.className = 'stat-label';
+    l.textContent = label;
+    const v = document.createElement('div');
+    v.className = 'stat-value';
+    v.textContent = String(value);
+    stat.appendChild(l);
+    stat.appendChild(v);
+    container.appendChild(stat);
+  }
 }
 
 function getFilteredEntries() {
-  if (uiMode !== 'simple' || !simpleDeadOnlyFilter) return bookmarkEntries;
-  return bookmarkEntries.filter((e) => linktest.isConfirmedBroken(resultsByUrl[e.url]));
+  if (uiMode !== 'simple' || (!simpleDeadOnlyFilter && !simpleDupOnlyFilter)) return bookmarkEntries;
+  return bookmarkEntries.filter((e) => {
+    const matchesDead = simpleDeadOnlyFilter && linktest.isConfirmedBroken(resultsByUrl[e.url]);
+    const matchesDup = simpleDupOnlyFilter && (duplicateCountByUrl.get(e.url) || 1) > 1;
+    return matchesDead || matchesDup;
+  });
 }
 
 function renderResultsTable() {
@@ -422,6 +529,8 @@ async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) 
           done++;
           updateProgress(done, total);
           renderResultsTable();
+          renderCounters();
+          renderExclusionReview();
         },
         // Each already-completed result was persisted via storage.results.put
         // above as it arrived, not batched at the end — so stopping mid-scan
@@ -506,6 +615,18 @@ el('btnRetestFailed').addEventListener('click', () => {
 el('simpleDeadOnlyFilter').addEventListener('change', (e) => {
   simpleDeadOnlyFilter = e.target.checked;
   renderResultsTable();
+});
+el('simpleDupOnlyFilter').addEventListener('change', (e) => {
+  simpleDupOnlyFilter = e.target.checked;
+  renderResultsTable();
+});
+el('simpleDupExclude').addEventListener('change', (e) => {
+  simpleDupExclude = e.target.checked;
+  applySimpleDuplicateDefault();
+  invalidateApproval();
+  renderExclusionReview();
+  renderResultsTable();
+  renderDuplicates();
 });
 el('btnExportHtml').addEventListener('click', () => exportAllEntries('html'));
 el('btnExportJson').addEventListener('click', () => exportAllEntries('json'));

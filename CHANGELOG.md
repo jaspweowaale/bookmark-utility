@@ -1,5 +1,67 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-04 seventh pass — Simple Mode usability correction)
+
+- **Fixed a usability defect found during the first hands-on desktop test**:
+  Simple Mode could import/scan/view duplicates but could not complete a
+  cleaning workflow without switching to Advanced Mode — the dead-link
+  exclusion checkbox, approval checkbox, and both "Export Cleaned" buttons
+  were all wrapped in an `advanced-only` block. Portable-utility-only
+  change (`portable-ui/{index.html,app.js,style.css}`); no shared-engine or
+  extension file touched.
+- Renumbered the workflow into four explicit stages (Import / Scan / Clean
+  / Review and export) in both modes. Simple Mode's Clean stage now has two
+  opt-in, unchecked-by-default checkboxes: "Exclude confirmed dead links"
+  (shares the existing `exportExcludeBroken` checkbox and
+  `isExcludedAsBroken()` call, unchanged) and new "Exclude extra duplicate
+  copies" (new `simpleDupExclude` state, default rule: keep the first entry
+  per duplicate group, exclude the rest).
+- New precedence rule, `explicitDupGroupUrls`: an explicit Advanced-mode
+  per-group Apply (including an explicit "keep all") takes that group out
+  of Simple Mode's bulk toggle from then on, in either direction — the same
+  "explicit decision wins" rule `exclusionOverrideById` already applied one
+  level down, now applied one level up so switching modes never silently
+  overwrites a deliberate per-group choice.
+- Added a "Show duplicates only" filter next to the existing "Show dead
+  links only" filter (Simple Mode); both are additive (OR, not AND).
+- The "Original / Excluded / To export" review summary and the
+  dead-link/duplicate candidate-count badges are now shared, always-visible
+  UI (previously advanced-only or a single sentence), live-updating on
+  every scan result and every exclusion-affecting change.
+- Visual pass: each stage reads as its own card; a prominent stat row for
+  scan counters and the review summary; consistent button styling with a
+  primary-action color; status cells as small colored badges instead of
+  plain text. No new frameworks or dependencies.
+- Rebuilt the portable release exe twice this pass — the second rebuild
+  fixed a self-introduced regression (`table-layout: fixed` with percentage
+  column widths, sized for Simple Mode's 5 visible columns, cramped Advanced
+  Mode's 11; reverted to auto layout). Final SHA-256
+  `D3E65B129AAAE0AA17162F665960E452DF15F8FE5ECC0A8B929AAE45102B90F5`,
+  7,631,360 bytes.
+- Regression: Go test suite clean (unaffected, no `.go` file changed); JS
+  unit suite 41/41 (unaffected, no `src/*.js` file changed). Live-verified
+  headlessly via Chrome for Testing + the real rebuilt exe: full Simple
+  Mode workflow with real exported file content (Blob-content captured and
+  checked directly, not assumed) matching the expected kept/excluded set;
+  mode-switch preservation of exclusion state; the new explicit-override
+  precedence; Export All's continued independence from any active
+  exclusion; original input file hash unchanged after the full run.
+  Screenshots: `screenshots/simple_mode_full_workflow_20261204.png`,
+  `screenshots/advanced_mode_full_workflow_20261204.png`.
+- **Pre-existing defect found, not introduced by and not fixed in this
+  pass** (out of scope — a targeted usability correction, not a general
+  redesign): the portable utility does not actually preserve folder
+  hierarchy on export, contradicting an earlier assessment's claim.
+  `handleImportFile()` has always discarded folder pseudo-entries at import
+  (`items.filter((it) => it.url)`, present since commit `9d33c6e`), but
+  `buildNested()` (`src/importexport.js`) can only reconstruct a folder
+  header from an explicit `isFolder: true` entry — with none ever present,
+  every entry silently attaches to the root instead. The browser extension
+  does not have this gap (`dashboard.js` keeps folder entries in a separate
+  `flatEntries` list specifically for export). Confirmed via `git blame`
+  that this line predates this session; flagged for a separate decision,
+  not touched here.
+
 ## Unreleased (continued, 2026-12-04 sixth pass — portable cleaning workflow implemented)
 
 - **Implemented the approved portable cleaning workflow** from
