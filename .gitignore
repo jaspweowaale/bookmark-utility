@@ -21,3 +21,11 @@ Thumbs.db
 # design review) — not source, not committed; retained on disk only.
 /screenshots/
 
+# Safety net: Chrome/Brave/Edge's own default bookmark-export filename
+# pattern ("bookmarks_M_D_YY.html") -- a real personal export landed
+# uncommitted in tests/ once during real-world testing (removed, never
+# staged or committed). This repo's own fixtures are named deliberately
+# differently (sample-bookmarks.html, hierarchy-fixture.html, etc.) and are
+# unaffected by this pattern.
+bookmarks_*.html
+

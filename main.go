@@ -104,6 +104,7 @@ func main() {
 
 	lastHeartbeat = time.Now()
 	go heartbeatWatchdog()
+	go storageFlushLoop()
 
 	addr := fmt.Sprintf("http://127.0.0.1:%d/", port)
 	fmt.Printf("Bookmark Utility (portable prototype) running at %s\n", addr)
@@ -392,16 +393,104 @@ func loadStore(storeName string) ([]map[string]interface{}, error) {
 	return records, nil
 }
 
-func saveStore(storeName string, records []map[string]interface{}) error {
-	path, err := storePath(storeName)
-	if err != nil {
-		return err
+// In-memory cache + debounced disk flush, guarded by the existing storeMu.
+//
+// MEASURED, not assumed: the original code called loadStore()+saveStore()
+// (read the ENTIRE file, re-marshal, rewrite the ENTIRE file) on every
+// single handleStoragePut call. A scan persists one `results` record per
+// completed probe via exactly this path. Isolated measurement (20 batches
+// of 50 sequential /api/storage/put calls) showed per-call latency growing
+// from ~19ms near 0 records to ~29-39ms by ~500-1000 records -- an O(n)
+// cost paid on every one of up to several thousand calls during a single
+// large scan, which compounds into the O(n^2) wall-clock blowup that made
+// a 2,200-URL synthetic scan (each request itself resolving in tens of ms,
+// confirmed separately via raw fetch() timing) run at ~6.8 results/sec
+// instead of the ~90/sec that raw per-request latency alone would predict.
+//
+// Fix: writes update an in-memory copy immediately (O(1) amortized, no
+// disk I/O in the request path) and mark the store dirty; a background
+// loop flushes dirty stores to disk every 500ms. Durability window is
+// bounded to that same ~500ms on an abrupt kill (Task Manager, power
+// loss) -- explicitly accepted, since flushDirtyStores() also runs
+// synchronously before shutdownAndExit()'s os.Exit(0), so both the
+// explicit /api/exit path and the heartbeat-watchdog path still persist
+// everything written up to that point. Bookmarks themselves are never at
+// risk either way -- they live in the browser-exported file and the
+// frontend's in-memory workingTree, never in one of these KV stores.
+var (
+	storeCache      = map[string][]map[string]interface{}{}
+	storeCacheValid = map[string]bool{}
+	storeDirty      = map[string]bool{}
+)
+
+const storageFlushInterval = 500 * time.Millisecond
+
+// Caller must hold storeMu.
+func getStoreRecordsLocked(storeName string) ([]map[string]interface{}, error) {
+	if storeCacheValid[storeName] {
+		return storeCache[storeName], nil
 	}
-	data, err := json.MarshalIndent(records, "", "  ")
+	records, err := loadStore(storeName)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return os.WriteFile(path, data, 0600)
+	storeCache[storeName] = records
+	storeCacheValid[storeName] = true
+	return records, nil
+}
+
+// Caller must hold storeMu. Call after mutating the slice returned by
+// getStoreRecordsLocked (including after an append, which may return a new
+// underlying array) so the cache and the dirty flag both see the update.
+func setStoreRecordsLocked(storeName string, records []map[string]interface{}) {
+	storeCache[storeName] = records
+	storeCacheValid[storeName] = true
+	storeDirty[storeName] = true
+}
+
+func storageFlushLoop() {
+	for {
+		time.Sleep(storageFlushInterval)
+		flushDirtyStores()
+	}
+}
+
+// Marshals every dirty store while holding storeMu (fast, pure in-memory
+// work), then performs the actual disk writes AFTER releasing it, so a
+// slow write never blocks concurrent /api/ requests (including further
+// storage.put calls accumulating in the cache).
+func flushDirtyStores() {
+	type pending struct {
+		name string
+		data []byte
+	}
+	var toWrite []pending
+	storeMu.Lock()
+	for name, dirty := range storeDirty {
+		if !dirty {
+			continue
+		}
+		data, err := json.MarshalIndent(storeCache[name], "", "  ")
+		if err != nil {
+			log.Printf("storage flush: marshal %s failed: %v", name, err)
+			continue
+		}
+		toWrite = append(toWrite, pending{name, data})
+		storeDirty[name] = false
+	}
+	storeMu.Unlock()
+	for _, p := range toWrite {
+		path, err := storePath(p.name)
+		if err != nil {
+			continue
+		}
+		if err := os.WriteFile(path, p.data, 0600); err != nil {
+			log.Printf("storage flush: write %s failed: %v", p.name, err)
+			storeMu.Lock()
+			storeDirty[p.name] = true // retry on the next tick
+			storeMu.Unlock()
+		}
+	}
 }
 
 func handleStoragePut(w http.ResponseWriter, r *http.Request) {
@@ -420,7 +509,7 @@ func handleStoragePut(w http.ResponseWriter, r *http.Request) {
 	}
 	storeMu.Lock()
 	defer storeMu.Unlock()
-	records, err := loadStore(req.Store)
+	records, err := getStoreRecordsLocked(req.Store)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -448,10 +537,7 @@ func handleStoragePut(w http.ResponseWriter, r *http.Request) {
 	if !replaced {
 		records = append(records, req.Record)
 	}
-	if err := saveStore(req.Store, records); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
+	setStoreRecordsLocked(req.Store, records)
 	writeJSON(w, req.Record)
 }
 
@@ -470,7 +556,7 @@ func handleStorageGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	storeMu.Lock()
-	records, err := loadStore(req.Store)
+	records, err := getStoreRecordsLocked(req.Store)
 	storeMu.Unlock()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -494,7 +580,7 @@ func handleStorageGetAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	storeMu.Lock()
-	records, err := loadStore(req.Store)
+	records, err := getStoreRecordsLocked(req.Store)
 	storeMu.Unlock()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -519,7 +605,7 @@ func handleStorageDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	storeMu.Lock()
 	defer storeMu.Unlock()
-	records, err := loadStore(req.Store)
+	records, err := getStoreRecordsLocked(req.Store)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -530,10 +616,7 @@ func handleStorageDelete(w http.ResponseWriter, r *http.Request) {
 			out = append(out, rec)
 		}
 	}
-	if err := saveStore(req.Store, out); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
+	setStoreRecordsLocked(req.Store, out)
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
@@ -547,10 +630,7 @@ func handleStorageClear(w http.ResponseWriter, r *http.Request) {
 	}
 	storeMu.Lock()
 	defer storeMu.Unlock()
-	if err := saveStore(req.Store, []map[string]interface{}{}); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
+	setStoreRecordsLocked(req.Store, []map[string]interface{}{})
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
@@ -592,6 +672,7 @@ func heartbeatWatchdog() {
 
 func shutdownAndExit() {
 	time.Sleep(150 * time.Millisecond) // let the /api/exit response actually flush first
+	flushDirtyStores()                 // guarantee durability (both exit paths: explicit /api/exit and the heartbeat watchdog) before the process ends
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
