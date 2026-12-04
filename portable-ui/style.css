@@ -37,8 +37,26 @@ h3 { font-size: 12px; margin: 0 0 6px; }
 .scan-filters { display: flex; gap: 18px; margin-bottom: 8px; font-size: 12px; }
 .progress { font-size: 12px; color: #444; margin-left: 4px; }
 
-.selection-controls { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
-.selection-note { color: #555; font-size: 12px; margin: 4px 0 0; flex: 1; }
+.selection-note { color: #555; font-size: 12px; margin: 0 0 8px; }
+
+/* Sticky so Export Selected/Delete Selected/Clear Selection/Undo stay
+   reachable while scrolling a long results table, per the usability-
+   correction request ("accessible with large bookmark collections"). */
+.action-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  background: #eef2f7;
+  border: 1px solid #d7dee6;
+  border-radius: 4px;
+}
+.action-bar #selectedCount { font-size: 12px; font-weight: 600; color: #333; margin-right: 4px; }
 
 /* Deliberately NOT table-layout:fixed: Simple Mode shows 5 columns, Advanced
    Mode shows 11 (6 more) -- any fixed percentage split sized for one count
@@ -48,13 +66,14 @@ h3 { font-size: 12px; margin: 0 0 6px; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
 th, td { border-bottom: 1px solid #eee; padding: 5px 6px; text-align: left; vertical-align: top; }
 th { background: #f7f7f7; font-weight: 600; }
-th.col-exclude { white-space: nowrap; }
+th.col-select { white-space: nowrap; }
 td.url, td.title { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Visually distinguishes a row marked for exclusion, independent of
-   (and layered on top of) the status-badge colors in that same row. */
-tr.row-excluded { background: #fdf2f2; }
-tr.row-excluded:hover { background: #fbe7e7; }
+/* Visually distinguishes a selected row, independent of (and layered on
+   top of) the status-badge colors in that same row. Neutral blue, not
+   red/danger -- selecting a bookmark doesn't by itself mean deleting it. */
+tr.row-selected { background: #eaf2fb; }
+tr.row-selected:hover { background: #dcebf8; }
 
 /* Status cell reads as a small readable badge rather than plain colored
    text, per the usability-correction request for clearer status indicators. */
@@ -80,6 +99,8 @@ button:hover:not(:disabled) { background: #eee; }
 button:disabled { cursor: default; opacity: .55; }
 .btn-primary { background: #1a5fb4; border-color: #1a5fb4; color: #fff; }
 .btn-primary:hover:not(:disabled) { background: #164a8e; }
+.btn-danger { background: #b00020; border-color: #b00020; color: #fff; }
+.btn-danger:hover:not(:disabled) { background: #8a0019; }
 .mode-toggle { padding: 6px 12px; cursor: pointer; }
 .export-row { margin-top: 8px; display: flex; gap: 8px; }
 
@@ -93,8 +114,8 @@ button:disabled { cursor: default; opacity: .55; }
 #duplicatesList .group ul { list-style: none; margin: 0; padding: 0; }
 #duplicatesList .group li { padding: 2px 0; font-size: 12px; }
 
-/* Prominent scan/review summary: label-above-value rows, laid out in a row
-   rather than a plain sentence, per the usability-correction request. */
+/* Prominent collection-status summary: label-above-value rows, laid out in
+   a row rather than a plain sentence, per the usability-correction request. */
 .review-summary {
   display: flex;
   gap: 28px;
@@ -106,7 +127,6 @@ button:disabled { cursor: default; opacity: .55; }
 }
 .review-summary dt { font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: .02em; margin: 0; }
 .review-summary dd { font-size: 18px; font-weight: 600; margin: 2px 0 0; }
-#exclusionReview ul { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
 
 body[data-mode="simple"] .advanced-only { display: none !important; }
 body[data-mode="advanced"] .simple-only { display: none !important; }

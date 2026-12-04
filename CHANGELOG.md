@@ -1,5 +1,98 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-04 tenth pass — selection-and-action workflow, replacing the exclusion/approval model)
+
+- **Changed the fundamental meaning of the results-table checkbox**: it was
+  "exclude from the cleaned export" (an implicit, single fixed action);
+  it is now a neutral "select" state with no built-in effect by itself.
+  Actions (export the selection, delete it from the working collection,
+  clear it) are chosen explicitly from a new sticky action bar above the
+  table. This **replaces** the previous exclusion/approval model rather
+  than adding a second one alongside it, per the explicit instruction to
+  avoid parallel, conflicting selection systems.
+- **Retired entirely**: `exclusionOverrideById`, `dupExcludeIds`,
+  `exportExcludeBroken`, `simpleDupExclude`, `explicitDupGroupUrls`,
+  `exclusionsApproved`/the "I have reviewed..." checkbox, `isExcluded()`,
+  `invalidateApproval()`. Replaced by one flat `selectedIds: Set<id>` --
+  no precedence bookkeeping needed, since every control (a per-row click,
+  the header "select all visible", a bulk dead-link/duplicate checkbox, or
+  the duplicate-group picker's Apply) now just adds/removes ids from the
+  same set directly, like a conventional multi-select list. Whichever
+  control was touched last wins, by construction.
+- **New data model**: `originalImportedTree` (pristine snapshot from
+  import, never mutated again) vs. `workingTree` (the mutable "working
+  collection"). This split exists specifically so "Export Original (All)"
+  and "Export Working Collection" can both stay available and genuinely
+  different after a deletion -- previously there was only one `importedTree`,
+  which this pass would otherwise have had to choose between leaving
+  immutable (losing the ability to export a "cleaned" state) or mutable
+  (losing the "complete original" guarantee).
+- **New action bar** (`#actionBar`, `position: sticky; top: 0`, so it stays
+  reachable while scrolling a long results table): live "N selected" count,
+  Export Selected as HTML/JSON (selected bookmarks **plus** every ancestor
+  folder needed to reconstruct their hierarchy -- computed fresh each time
+  via a parentId walk, not reusing a stale set), Delete Selected (danger-
+  styled, disabled with nothing selected), Clear Selection, and Undo
+  Deletion (hidden unless there's a deletion to undo).
+- **Delete Selected**: `window.confirm()` gate, then removes the selected
+  bookmarks from `workingTree` only -- `originalImportedTree` is never
+  touched, and there is no live-browser bookmarks API involved anywhere in
+  the portable utility. Folders are never selectable from the results
+  table and are therefore never deleted by this action, satisfying "don't
+  auto-remove folders" even under real deletion (not just the previous
+  pass's export-time filtering).
+- **Undo** (single-level, not a full stack): each deletion records every
+  removed bookmark's exact prior index in `workingTree` (ascending);
+  splicing them back in ascending order reproduces the original array
+  exactly, restoring each one's original folder (`parentId`, untouched on
+  the stored entry) and sibling position. Cleared by a successful undo or
+  replaced by the next deletion.
+- **Bulk "Select confirmed dead links"/"Select extra duplicate copies"
+  checkboxes** (renamed from "Exclude..."): now direct stamps over their
+  own candidate set, computed fresh each render -- checking adds every
+  current candidate to `selectedIds`, unchecking removes them, with no
+  memory of "is this bulk rule still active". A manual per-row click made
+  afterward is never fought or silently reverted by a stale bulk-rule
+  state, because there is no such state anymore.
+- **Step 4 ("Export") simplified**: no more approval checkbox gate --
+  Export Working Collection and Export Original (All) are both
+  unconditionally available, like Export All already was. The commitment
+  moment is now Delete Selected's own confirmation dialog, not a separate
+  tick-box before a later export click. The old "Original/Excluded/To
+  export" review summary is replaced by a "collection status" summary:
+  Original bookmarks / In working collection / Deleted this session.
+- Row highlight color changed from red/pink to neutral blue
+  (`row-selected`, was `row-excluded`) -- selecting a bookmark no longer
+  implies it will be removed.
+- **Explicitly out of scope, confirmed not touched**: `src/*.js` (shared
+  engine), the browser extension, and live browser bookmark deletion of
+  any kind -- this portable utility has no live browser profile to delete
+  from in the first place.
+- Live-verified end-to-end (real rebuilt exe, Chrome for Testing headless,
+  `sample-bookmarks.html`): individual select/deselect with action-bar
+  state; select-all-visible and Clear Selection; a filter-scoped select-all
+  correctly counting a hidden prior selection in the total; both bulk
+  stamp checkboxes; Export Selected producing exactly the selected
+  bookmarks plus their one needed ancestor folder (and no unrelated
+  folder); Delete Selected actually shrinking the working collection while
+  Export Original (All) kept returning all 4 original entries regardless;
+  Undo restoring both deleted bookmarks to their exact original folder
+  (verified by re-parsing the real exported file with the app's own
+  parser, not asserting on in-memory state); original input file hash
+  unchanged throughout -- 34/34 checks passed.
+- **Hierarchy correction re-verified against the new delete-based flow**
+  (`tests/fixtures/hierarchy-fixture.html`, 23/23 checks): select-then-
+  delete (not select-then-export-cleaned, which no longer exists) still
+  keeps both identically-named "Archive" folders distinct, still doesn't
+  auto-remove a folder emptied by deletion, and the originally-empty
+  folder still survives.
+- Regression: Go test suite clean (unaffected, no `.go` file changed); JS
+  unit suite 48/48 (unaffected, no `src/*.js` file changed this pass).
+- Rebuilt the portable release exe. New SHA-256
+  `03BC2E8D9F1CDA8287DDBDBF0B91511E7D115F2A0917A400EAD5A1BED36A2B26`,
+  7,640,064 bytes.
+- Screenshot: `screenshots/simple_mode_selection_action_bar_20261204.png`.
+
 ## Unreleased (continued, 2026-12-04 ninth pass — individual bookmark selection in Simple Mode's results table)
 
 - **Fixed**: users could not individually select/unselect a bookmark for

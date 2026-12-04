@@ -40,19 +40,23 @@
       <label><input type="checkbox" id="simpleDeadOnlyFilter"> Show dead links only</label>
       <label><input type="checkbox" id="simpleDupOnlyFilter"> Show duplicates only</label>
     </div>
-    <div class="selection-controls">
-      <p class="selection-note">Check a bookmark below to exclude it from the cleaned export in step 4.
-         Checking it never deletes it from your imported file. Automatic dead-link/duplicate
-         exclusions (step 3) show here too -- checking or unchecking a box always overrides them
-         for that one bookmark.</p>
-      <button id="btnClearSelections">Clear Selections</button>
+    <p class="selection-note">Check a bookmark below to select it, then choose an action in the
+       bar above the table. Selecting never changes anything by itself -- only "Delete Selected"
+       (below) removes a bookmark from the working collection, and that always asks first.</p>
+    <div class="action-bar" id="actionBar">
+      <span id="selectedCount">0 selected</span>
+      <button id="btnExportSelectedHtml" disabled>Export Selected as HTML</button>
+      <button id="btnExportSelectedJson" disabled>Export Selected as JSON</button>
+      <button id="btnDeleteSelected" class="btn-danger" disabled>Delete Selected</button>
+      <button id="btnClearSelection" disabled>Clear Selection</button>
+      <button id="btnUndoDelete" hidden>Undo Deletion</button>
     </div>
     <table id="resultsTable">
       <thead>
         <tr>
-          <th class="col-exclude">
-            <input type="checkbox" id="selectAllVisible" title="Select or deselect all currently visible bookmarks for exclusion from the cleaned export">
-            Exclude
+          <th class="col-select">
+            <input type="checkbox" id="selectAllVisible" title="Select or deselect all currently visible bookmarks">
+            Select
           </th>
           <th>Title</th><th>Folder</th><th>URL</th><th>Status</th>
           <th class="advanced-only">HTTP</th><th class="advanced-only">Method</th>
@@ -65,41 +69,42 @@
   </section>
 
   <section id="step-clean" class="workflow-step" hidden>
-    <h2>3. Clean bookmarks</h2>
+    <h2>3. Select bookmarks to clean up</h2>
+    <p>These propose a selection -- they never delete or export by themselves. Adjust individual
+       checkboxes above before using the action bar to export or delete what's selected.</p>
     <div class="clean-options">
-      <label><input type="checkbox" id="exportExcludeBroken"> Exclude confirmed dead links <span class="count-badge" id="deadCountLabel"></span></label>
-      <label class="simple-only"><input type="checkbox" id="simpleDupExclude"> Exclude extra duplicate copies <span class="count-badge" id="dupCountLabel"></span></label>
+      <label><input type="checkbox" id="selectDeadLinks"> Select confirmed dead links <span class="count-badge" id="deadCountLabel"></span></label>
+      <label class="simple-only"><input type="checkbox" id="selectDuplicates"> Select extra duplicate copies <span class="count-badge" id="dupCountLabel"></span></label>
       <p class="scan-defaults-note simple-only">Keeps the first copy found in each duplicate
-         group and excludes the rest. Switch to Advanced Mode below to choose a specific
+         group and selects the rest. Switch to Advanced Mode below to choose a specific
          copy per group instead.</p>
     </div>
     <div id="step-duplicates" class="advanced-only" hidden>
       <h3>Duplicates — pick which copy to keep</h3>
       <p>Duplicate URLs may exist intentionally in different folders — nothing here is removed
          automatically or changes your imported entries. Pick which copy to keep per group, or
-         keep all copies; your choice only affects what "Export Cleaned" below leaves out.</p>
+         keep all copies; your choice only affects the selection above, not your imported entries.</p>
       <div id="duplicatesList"></div>
     </div>
   </section>
 
   <section id="step-export" class="workflow-step" hidden>
-    <h2>4. Review and export</h2>
+    <h2>4. Export</h2>
     <p>Exports a <strong>new, separate file</strong> — your original imported file is never
        overwritten. Importing an exported file into your browser may create duplicate
        bookmarks rather than replacing your existing collection; check your browser's
        import options.</p>
 
-    <div id="exclusionReview"></div>
+    <div id="collectionStatus"></div>
 
-    <label><input type="checkbox" id="approveExclusions"> I have reviewed the exclusions above and approve them</label>
     <div class="export-row">
-      <button id="btnExportCleanedHtml" class="btn-primary" disabled>Export Cleaned as HTML</button>
-      <button id="btnExportCleanedJson" class="btn-primary" disabled>Export Cleaned as JSON</button>
+      <button id="btnExportWorkingHtml" class="btn-primary">Export Working Collection as HTML</button>
+      <button id="btnExportWorkingJson" class="btn-primary">Export Working Collection as JSON</button>
     </div>
 
     <div class="export-row">
-      <button id="btnExportHtml">Export All as HTML</button>
-      <button id="btnExportJson">Export All as JSON</button>
+      <button id="btnExportHtml">Export Original (All) as HTML</button>
+      <button id="btnExportJson">Export Original (All) as JSON</button>
     </div>
   </section>
 </main>

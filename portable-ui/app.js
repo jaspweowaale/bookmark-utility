@@ -51,12 +51,19 @@ storage.setStorageBackend({
   clear: (storeName) => apiCall('/api/storage/clear', { store: storeName }),
 });
 
-// The complete parsed list (folders AND bookmarks, carrying id/parentId for
-// structural reconstruction) -- feeds export only. The cleaning/scan/
-// duplicate UI below never reads this directly; it only ever sees
-// `bookmarkEntries` (the bookmark-only subset), same split the browser
-// extension's `flatEntries`/`bookmarkEntries` already use.
-let importedTree = [];
+// `originalImportedTree`: pristine snapshot taken at import time, NEVER
+// mutated afterward -- the only thing "Export Original (All)" ever reads,
+// so it always reflects the complete original collection regardless of any
+// deletion made to the working collection below.
+// `workingTree`: the mutable "working collection" (folders AND bookmarks,
+// carrying id/parentId for structural reconstruction) -- Delete
+// Selected/Undo Deletion are the only things that ever splice this array.
+// The cleaning/scan/duplicate UI never reads either tree directly; it only
+// ever sees `bookmarkEntries` (the bookmark-only subset of `workingTree`),
+// same split the browser extension's `flatEntries`/`bookmarkEntries`
+// already use.
+let originalImportedTree = [];
+let workingTree = [];
 let bookmarkEntries = [];
 let resultsByUrl = {};
 let manualVerificationByUrl = {};
@@ -68,123 +75,85 @@ let simpleDupOnlyFilter = false;
 let scanStopRequested = false;
 let scanActive = false;
 
-// --- Cleaning workflow state, all in-memory only, never persisted via
-// storage.js, reset on every fresh import. Keyed by entry.id (the synthetic
-// per-row id assigned at import time), NOT by url — deliberately, since two
-// duplicate rows share the same url by definition, and the whole point of
-// the duplicate keep-picker is to keep one specific row while excluding the
-// other(s) that point at the identical address. Keying by url instead would
-// make that structurally impossible (both rows would always agree).
-//   - exclusionOverrideById: an explicit per-row user decision
-//     ('exclude' | 'keep'), set only by the per-row checkbox. This is
-//     authoritative and wins over everything below, in either direction —
-//     "explicit keep/exclude decisions remain authoritative".
-//   - dupExcludeIds: row ids marked non-kept by the per-group duplicate
-//     picker. Never touches rows outside the group it was applied to, and
-//     choosing "keep all copies" for a group simply removes that group's
-//     ids from this set again (the undo path).
-// The "exclude confirmed-dead" checkbox needs no stored set at all — it's
-// evaluated live via the existing isExcludedAsBroken() (shared engine,
-// already respects manual verification, itself url-keyed since a test
-// result is inherently about the url, not any one row) each time
-// isExcluded() runs.
-let exclusionOverrideById = new Map();
-let dupExcludeIds = new Set();
-let exclusionsApproved = false;
+// --- Selection + delete/undo workflow state, all in-memory only, never
+// persisted via storage.js, reset on every fresh import.
+//   - selectedIds: THE one selection mechanism, a flat Set<entry.id>. A
+//     bookmark is selected iff its id is in this set -- no separate
+//     "exclusion"/"approval" concept layered on top, and no precedence
+//     bookkeeping: whichever control last touched an id (a per-row click,
+//     the header "select all visible", a bulk dead-link/duplicate
+//     checkbox, or the duplicate-group picker's Apply) wins, exactly like
+//     a conventional multi-select checkbox list. Selecting never mutates
+//     anything by itself; only the action bar's Delete Selected does, and
+//     only after explicit confirmation.
+//   - lastDeletion: the most recent Delete Selected's removed entries
+//     (ascending original index in `workingTree`), or null. Single-level
+//     undo, not a full stack -- cleared by a successful Undo or replaced
+//     by the next deletion.
+let selectedIds = new Set();
+let lastDeletion = null;
 
-// Simple Mode's single bulk duplicate toggle, and which groups are exempt
-// from it because Advanced Mode's per-group picker already made an explicit
-// choice for them (in either direction, including an explicit "keep all").
-// An explicit Advanced decision is authoritative and survives the bulk
-// toggle being flipped on/off, exactly like exclusionOverrideById already
-// is for per-row decisions — this is the same precedence rule applied one
-// level up, so switching modes never silently overwrites a deliberate
-// per-group choice with the bulk default.
-let simpleDupExclude = false;
-let explicitDupGroupUrls = new Set();
+// Every bookmark currently classified "confirmed dead" -- used both to
+// label the bulk checkbox and to compute its own checked/indeterminate
+// state (same pattern as the header "select all visible" checkbox).
+function deadLinkCandidateIds() {
+  return bookmarkEntries
+    .filter((e) => linktest.isExcludedAsBroken(resultsByUrl[e.url], manualVerificationByUrl[e.url]))
+    .map((e) => e.id);
+}
 
-// Default rule behind Simple Mode's bulk duplicate toggle: keep the first
-// entry encountered in each group, exclude the rest. Only touches groups
-// without an explicit Advanced-mode decision already recorded.
-function applySimpleDuplicateDefault() {
+// Every duplicate-group entry except the first (the Simple Mode bulk
+// default: keep the first copy, select the rest).
+function duplicateCandidateIds() {
+  const ids = [];
   for (const g of duplicateGroups) {
-    if (explicitDupGroupUrls.has(g.url)) continue;
-    const [first, ...rest] = g.entries;
-    if (simpleDupExclude) {
-      dupExcludeIds.delete(first.id);
-      for (const e of rest) dupExcludeIds.add(e.id);
-    } else {
-      for (const e of g.entries) dupExcludeIds.delete(e.id);
-    }
+    const [, ...rest] = g.entries;
+    for (const e of rest) ids.push(e.id);
   }
+  return ids;
 }
 
-// How many entries the Simple Mode bulk toggle currently affects — excludes
-// groups already decided explicitly in Advanced Mode, so the count shown
-// next to the checkbox always matches what ticking it would actually do.
-function countSimpleDuplicateCandidates() {
-  let n = 0;
-  for (const g of duplicateGroups) {
-    if (explicitDupGroupUrls.has(g.url)) continue;
-    n += g.entries.length - 1;
+function updateCandidateLabels() {
+  el('deadCountLabel').textContent = `(${deadLinkCandidateIds().length})`;
+  el('dupCountLabel').textContent = `(${duplicateCandidateIds().length})`;
+}
+
+// Shared by both the dead-link and duplicate bulk checkboxes, and the
+// header "select all visible" checkbox: checked iff every candidate is
+// currently selected, indeterminate iff some (but not all) are.
+function updateStampCheckboxState(id, candidateIds) {
+  const box = el(id);
+  if (candidateIds.length === 0) {
+    box.checked = false;
+    box.indeterminate = false;
+    return;
   }
-  return n;
+  const selectedCount = candidateIds.filter((cid) => selectedIds.has(cid)).length;
+  box.checked = selectedCount === candidateIds.length;
+  box.indeterminate = selectedCount > 0 && selectedCount < candidateIds.length;
 }
 
-// Shared by both modes: how many entries "Exclude confirmed dead links"
-// would currently affect, respecting manual verification exactly like
-// isExcluded() does.
-function countDeadCandidates() {
-  let n = 0;
-  for (const e of bookmarkEntries) {
-    if (linktest.isExcludedAsBroken(resultsByUrl[e.url], manualVerificationByUrl[e.url])) n++;
-  }
-  return n;
+function renderActionBar() {
+  const n = selectedIds.size;
+  el('selectedCount').textContent = `${n} selected`;
+  el('btnExportSelectedHtml').disabled = n === 0;
+  el('btnExportSelectedJson').disabled = n === 0;
+  el('btnDeleteSelected').disabled = n === 0;
+  el('btnClearSelection').disabled = n === 0;
+  el('btnUndoDelete').hidden = !lastDeletion;
 }
 
-function updateCountLabels() {
-  el('deadCountLabel').textContent = `(${countDeadCandidates()})`;
-  el('dupCountLabel').textContent = `(${countSimpleDuplicateCandidates()})`;
-}
-
-function isExcluded(entry) {
-  const override = exclusionOverrideById.get(entry.id);
-  if (override === 'keep') return false;
-  if (override === 'exclude') return true;
-  if (el('exportExcludeBroken').checked && linktest.isExcludedAsBroken(resultsByUrl[entry.url], manualVerificationByUrl[entry.url])) return true;
-  // Duplicate exclusion is decided entirely per-group by the duplicate
-  // keep-picker above (dupExcludeIds) — no separate blanket toggle, so
-  // there is exactly one place that decides it, matching the original
-  // spec's "user manually picks which copy to keep, per group".
-  if (dupExcludeIds.has(entry.id)) return true;
-  return false;
-}
-
-// Any change to what would be excluded invalidates a prior approval, so
-// "Export Cleaned" always reflects an explicit, fresh decision rather than
-// a stale checkbox ticked before the exclusions changed underneath it.
-function invalidateApproval() {
-  exclusionsApproved = false;
-  el('approveExclusions').checked = false;
-  el('btnExportCleanedHtml').disabled = true;
-  el('btnExportCleanedJson').disabled = true;
-}
-
-function renderExclusionReview() {
-  updateCountLabels();
-  const container = el('exclusionReview');
-  const excluded = bookmarkEntries.filter((e) => isExcluded(e));
+function renderCollectionStatus() {
+  updateCandidateLabels();
+  const container = el('collectionStatus');
   container.textContent = '';
-
-  // Always-visible, both modes — the three-count summary a user needs to
-  // decide whether to approve the cleaned export, independent of whether
-  // they ever open the itemized (advanced-only) reason list below it.
   const summary = document.createElement('dl');
   summary.className = 'review-summary';
+  const deletedCount = originalImportedTree.filter((e) => !e.isFolder && e.url).length - bookmarkEntries.length;
   for (const [label, value] of [
-    ['Original bookmarks', bookmarkEntries.length],
-    ['Excluded bookmarks', excluded.length],
-    ['Bookmarks to export', bookmarkEntries.length - excluded.length],
+    ['Original bookmarks', originalImportedTree.filter((e) => !e.isFolder && e.url).length],
+    ['In working collection', bookmarkEntries.length],
+    ['Deleted this session', deletedCount],
   ]) {
     const dt = document.createElement('dt');
     dt.textContent = label;
@@ -194,22 +163,6 @@ function renderExclusionReview() {
     summary.appendChild(dd);
   }
   container.appendChild(summary);
-  if (excluded.length === 0) return;
-  const ul = document.createElement('ul');
-  ul.className = 'advanced-only';
-  for (const e of excluded) {
-    const li = document.createElement('li');
-    const reasons = [];
-    if (exclusionOverrideById.get(e.id) === 'exclude') {
-      reasons.push('manually excluded');
-    } else {
-      if (dupExcludeIds.has(e.id)) reasons.push('duplicate, not kept');
-      if (el('exportExcludeBroken').checked && linktest.isExcludedAsBroken(resultsByUrl[e.url], manualVerificationByUrl[e.url])) reasons.push('confirmed dead');
-    }
-    li.textContent = `${e.title} (${e.url}) — ${reasons.join(', ')}`;
-    ul.appendChild(li);
-  }
-  container.appendChild(ul);
 }
 
 function applyMode() {
@@ -217,7 +170,8 @@ function applyMode() {
   el('modeToggle').textContent = uiMode === 'simple' ? 'Switch to Advanced Mode' : 'Switch to Simple Mode';
   renderResultsTable();
   renderDuplicates();
-  renderExclusionReview();
+  renderCollectionStatus();
+  renderActionBar();
 }
 
 el('modeToggle').addEventListener('click', () => {
@@ -237,8 +191,9 @@ function recomputeDuplicates() {
 // (dashboard.js) — same radio-per-entry pattern, same shared duplicateGroups
 // shape from src/duplicates.js. The extension's version removes the
 // non-kept copies from the live chrome.bookmarks tree directly; there is no
-// live store here, so "Apply" only ever populates dupExcludeIds (what the
-// cleaned export would leave out), never mutates bookmarkEntries itself.
+// live store here, so "Apply" only ever adjusts `selectedIds` (the same set
+// every other selection control uses), never mutates bookmarkEntries or
+// workingTree itself -- selecting is not deleting.
 function renderDuplicates() {
   const container = el('duplicatesList');
   if (!container) return;
@@ -252,16 +207,16 @@ function renderDuplicates() {
 
     const ul = document.createElement('ul');
     const radioName = `dupgroup-${groupIndex}`;
-    const currentlyExcluded = new Set(group.entries.filter((e) => dupExcludeIds.has(e.id)).map((e) => e.id));
+    const currentlySelected = new Set(group.entries.filter((e) => selectedIds.has(e.id)).map((e) => e.id));
 
     const liAll = document.createElement('li');
     const radioAll = document.createElement('input');
     radioAll.type = 'radio';
     radioAll.name = radioName;
     radioAll.value = '__keep_all__';
-    radioAll.checked = currentlyExcluded.size === 0;
+    radioAll.checked = currentlySelected.size === 0;
     liAll.appendChild(radioAll);
-    liAll.appendChild(document.createTextNode(' Keep all copies (no exclusion)'));
+    liAll.appendChild(document.createTextNode(' Keep all copies (select none)'));
     ul.appendChild(liAll);
 
     for (const entry of group.entries) {
@@ -271,8 +226,8 @@ function renderDuplicates() {
       radio.name = radioName;
       radio.value = entry.id;
       // Reflects a prior Apply for this exact group: checked iff this is
-      // the one entry NOT currently in dupExcludeIds while its siblings are.
-      radio.checked = currentlyExcluded.size === group.entries.length - 1 && !currentlyExcluded.has(entry.id);
+      // the one entry NOT currently selected while its siblings are.
+      radio.checked = currentlySelected.size === group.entries.length - 1 && !currentlySelected.has(entry.id);
       li.appendChild(radio);
       const label = document.createElement('span');
       const pathStr = entry.path && entry.path.length ? entry.path.join(' / ') + ' / ' : '';
@@ -290,21 +245,17 @@ function renderDuplicates() {
         el('progress').textContent = 'Pick an option first.';
         return;
       }
-      // Always reset this group's dup-exclusion state before reapplying —
-      // this is the undo path for "I changed my mind, keep all copies".
-      for (const e of group.entries) dupExcludeIds.delete(e.id);
+      // Always deselect this group first before reapplying -- this is the
+      // undo path for "I changed my mind, keep all copies".
+      for (const e of group.entries) selectedIds.delete(e.id);
       if (checked.value !== '__keep_all__') {
         const keepId = checked.value;
         for (const e of group.entries) {
-          if (e.id !== keepId) dupExcludeIds.add(e.id);
+          if (e.id !== keepId) selectedIds.add(e.id);
         }
       }
-      // An explicit Advanced-mode Apply (even choosing "keep all") takes this
-      // group out of Simple Mode's bulk toggle from now on — see
-      // explicitDupGroupUrls' definition above.
-      explicitDupGroupUrls.add(group.url);
-      invalidateApproval();
-      renderExclusionReview();
+      renderCollectionStatus();
+      renderActionBar();
       renderResultsTable();
     });
     div.appendChild(btn);
@@ -327,20 +278,21 @@ async function handleImportFile(file) {
   // used to throw away every folder entry and left export with no way to
   // reconstruct the original structure (see CHANGELOG for the defect this
   // replaces).
-  importedTree = items;
-  bookmarkEntries = items.filter((it) => !it.isFolder && it.url);
+  // originalImportedTree is never touched again after this point -- it is
+  // what "Export Original (All)" always reads, regardless of any deletion
+  // made to workingTree later in the session. workingTree starts as a
+  // shallow copy (same entry objects, independent array) so splicing one
+  // never affects the other.
+  originalImportedTree = items;
+  workingTree = items.slice();
+  bookmarkEntries = workingTree.filter((it) => !it.isFolder && it.url);
   resultsByUrl = await storage.getResultsByUrl();
   manualVerificationByUrl = await storage.getManualVerificationByUrl();
   // A fresh import means a fresh set of entries/ids — stale in-memory
-  // exclusion decisions from a previous file would be meaningless here.
-  exclusionOverrideById = new Map();
-  dupExcludeIds = new Set();
-  explicitDupGroupUrls = new Set();
+  // selection/undo state from a previous file would be meaningless here.
+  selectedIds = new Set();
+  lastDeletion = null;
   recomputeDuplicates();
-  // Reapplies the Simple Mode bulk toggle (if already checked) against the
-  // newly computed groups — mirrors how "Exclude confirmed dead links"
-  // already persists its checked state across a new import.
-  applySimpleDuplicateDefault();
   el('importSummary').textContent = `Imported ${bookmarkEntries.length} bookmark(s). Your original file was only read, never modified.`;
   el('step-scan').hidden = false;
   el('step-clean').hidden = false;
@@ -349,8 +301,8 @@ async function handleImportFile(file) {
   renderCounters();
   renderResultsTable();
   renderDuplicates();
-  invalidateApproval();
-  renderExclusionReview();
+  renderCollectionStatus();
+  renderActionBar();
 }
 
 function renderCounters() {
@@ -388,55 +340,38 @@ function getFilteredEntries() {
   });
 }
 
-// Header "select/deselect all visible" checkbox reflects only the
-// currently-filtered rows -- never touches a hidden row's selection, and
-// its own checked/indeterminate state always matches what's actually
-// visible right now (not some stale prior click).
-function updateSelectAllVisibleState(visibleEntries) {
-  const box = el('selectAllVisible');
-  if (visibleEntries.length === 0) {
-    box.checked = false;
-    box.indeterminate = false;
-    return;
-  }
-  const excludedCount = visibleEntries.filter((e) => isExcluded(e)).length;
-  box.checked = excludedCount === visibleEntries.length;
-  box.indeterminate = excludedCount > 0 && excludedCount < visibleEntries.length;
-}
-
 function renderResultsTable() {
   const tbody = el('resultsBody');
   tbody.textContent = '';
   const visibleEntries = getFilteredEntries();
-  updateSelectAllVisibleState(visibleEntries);
+  // Header "select/deselect all visible" reflects only the currently-
+  // filtered rows -- never touches a hidden row's selection.
+  updateStampCheckboxState('selectAllVisible', visibleEntries.map((e) => e.id));
+  updateStampCheckboxState('selectDeadLinks', deadLinkCandidateIds());
+  updateStampCheckboxState('selectDuplicates', duplicateCandidateIds());
   for (const entry of visibleEntries) {
     const result = resultsByUrl[entry.url] || null;
     const dupCount = duplicateCountByUrl.get(entry.url) || 1;
     const tr = document.createElement('tr');
-    tr.className = isExcluded(entry) ? 'row-excluded' : '';
+    tr.className = selectedIds.has(entry.id) ? 'row-selected' : '';
 
-    // First column, both modes: the single exclusion checkbox -- same
-    // exclusionOverrideById map and isExcluded() precedence Advanced Mode's
-    // per-row control always used, just relocated and no longer
-    // advanced-only, so there is exactly one selection mechanism, not two.
-    const tdExclude = document.createElement('td');
-    tdExclude.className = 'col-exclude';
-    const excludeCheckbox = document.createElement('input');
-    excludeCheckbox.type = 'checkbox';
-    excludeCheckbox.checked = isExcluded(entry);
-    excludeCheckbox.title = 'Exclude this bookmark from the cleaned export';
-    excludeCheckbox.addEventListener('change', () => {
-      // An explicit click always wins from here on, in either direction --
-      // reversible by clicking it again, and authoritative over the bulk
-      // "exclude confirmed-dead" checkbox and the duplicate picker alike
-      // (see isExcluded()).
-      exclusionOverrideById.set(entry.id, excludeCheckbox.checked ? 'exclude' : 'keep');
-      invalidateApproval();
-      renderExclusionReview();
+    // First column, both modes: the single selection checkbox -- a
+    // conventional, neutral "is this row selected" toggle. Selecting never
+    // mutates or exports anything by itself; the action bar's buttons do.
+    const tdSelect = document.createElement('td');
+    tdSelect.className = 'col-select';
+    const selectCheckbox = document.createElement('input');
+    selectCheckbox.type = 'checkbox';
+    selectCheckbox.checked = selectedIds.has(entry.id);
+    selectCheckbox.title = 'Select this bookmark';
+    selectCheckbox.addEventListener('change', () => {
+      if (selectCheckbox.checked) selectedIds.add(entry.id);
+      else selectedIds.delete(entry.id);
+      renderActionBar();
       renderResultsTable();
     });
-    tdExclude.appendChild(excludeCheckbox);
-    tr.appendChild(tdExclude);
+    tdSelect.appendChild(selectCheckbox);
+    tr.appendChild(tdSelect);
 
     const tdTitle = document.createElement('td');
     tdTitle.className = 'title';
@@ -567,7 +502,7 @@ async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) 
           updateProgress(done, total);
           renderResultsTable();
           renderCounters();
-          renderExclusionReview();
+          renderCollectionStatus();
         },
         // Each already-completed result was persisted via storage.results.put
         // above as it arrived, not batched at the end — so stopping mid-scan
@@ -600,33 +535,114 @@ function downloadFile(filename, content, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// Literal, unfiltered export — every imported entry (folders and
-// bookmarks alike), regardless of any exclusion marked anywhere in the
-// cleaning workflow below. Always a new, separate filename; the imported
-// file itself is never overwritten.
+// Literal, unfiltered export of the COMPLETE ORIGINAL collection as it was
+// at import time -- always reads originalImportedTree, never workingTree,
+// so it is unaffected by any deletion made later in the session. Always a
+// new, separate filename; the imported file itself is never overwritten.
 function exportAllEntries(format) {
   if (format === 'html') {
-    downloadFile('bookmarks-export.html', importexport.generateNetscapeHtml(importedTree), 'text/html');
+    downloadFile('bookmarks-export.html', importexport.generateNetscapeHtml(originalImportedTree), 'text/html');
   } else {
-    downloadFile('bookmarks-export.json', importexport.generateJsonBackup(importedTree, resultsByUrl), 'application/json');
+    downloadFile('bookmarks-export.json', importexport.generateJsonBackup(originalImportedTree, resultsByUrl), 'application/json');
   }
 }
 
-// Requires exclusionsApproved — gated by the "I have reviewed..." checkbox,
-// re-required after any exclusion-affecting change (invalidateApproval()).
-// Folders are never excluded, never renamed, never reordered -- only the
-// bookmark entries the cleaning UI actually marked are filtered out; a
-// folder left with zero remaining children still exports (matching "don't
-// auto-remove folders"), same rule the browser extension's own
-// getExportEntries() already applies (`if (e.isFolder) return true;`).
-function exportCleaned(format) {
-  if (!exclusionsApproved) return;
-  const entries = importedTree.filter((e) => e.isFolder || !isExcluded(e));
+// The current working collection -- originalImportedTree minus whatever
+// Delete Selected has removed this session (and not since undone). No
+// approval gate: the commitment moment is Delete Selected's own
+// confirmation dialog, not a later tick-box before export.
+function exportWorkingCollection(format) {
   if (format === 'html') {
-    downloadFile('bookmarks-cleaned.html', importexport.generateNetscapeHtml(entries), 'text/html');
+    downloadFile('bookmarks-working.html', importexport.generateNetscapeHtml(workingTree), 'text/html');
   } else {
-    downloadFile('bookmarks-cleaned.json', importexport.generateJsonBackup(entries, resultsByUrl), 'application/json');
+    downloadFile('bookmarks-working.json', importexport.generateJsonBackup(workingTree, resultsByUrl), 'application/json');
   }
+}
+
+// Exports exactly the currently-selected bookmarks, PLUS every ancestor
+// folder needed to reconstruct their original hierarchy (a folder that
+// isn't itself selected is never a bookmark, so it's always safe to include
+// unconditionally alongside the selected entries) -- selecting a subset of
+// bookmarks without their folders would otherwise silently flatten them to
+// root on export (the same defect the folder-hierarchy correction fixed).
+function exportSelected(format) {
+  if (selectedIds.size === 0) return;
+  const byId = new Map(workingTree.map((e) => [e.id, e]));
+  const neededFolderIds = new Set();
+  for (const e of bookmarkEntries) {
+    if (!selectedIds.has(e.id)) continue;
+    let pid = e.parentId;
+    while (pid != null && !neededFolderIds.has(pid)) {
+      neededFolderIds.add(pid);
+      const parent = byId.get(pid);
+      pid = parent ? parent.parentId : null;
+    }
+  }
+  const entries = workingTree.filter((e) => (e.isFolder && neededFolderIds.has(e.id)) || selectedIds.has(e.id));
+  if (format === 'html') {
+    downloadFile('bookmarks-selected.html', importexport.generateNetscapeHtml(entries), 'text/html');
+  } else {
+    downloadFile('bookmarks-selected.json', importexport.generateJsonBackup(entries, resultsByUrl), 'application/json');
+  }
+}
+
+// Removes every selected bookmark from workingTree only -- never touches
+// originalImportedTree, never calls any live-browser bookmarks API (this
+// is the portable utility; there is no live browser profile here). Records
+// each removed entry's exact prior index (ascending) so Undo can splice
+// every one back to its original position, which also restores its
+// original folder (parentId is part of the stored entry, untouched).
+// Folders themselves are never selectable from the results table and are
+// therefore never deleted by this action.
+function deleteSelected() {
+  if (selectedIds.size === 0) return;
+  const count = selectedIds.size;
+  const confirmed = window.confirm(
+    `Delete ${count} selected bookmark(s) from the working collection?\n\n` +
+    `This does not touch your original imported file, and can be undone ` +
+    `until you delete again or import a new file.`
+  );
+  if (!confirmed) return;
+
+  const removed = [];
+  for (let i = 0; i < workingTree.length; i++) {
+    const e = workingTree[i];
+    if (!e.isFolder && selectedIds.has(e.id)) removed.push({ entry: e, index: i });
+  }
+  // Splice from the highest original index down to the lowest, so removing
+  // a later item never shifts an earlier item's already-recorded index.
+  for (let k = removed.length - 1; k >= 0; k--) {
+    workingTree.splice(removed[k].index, 1);
+  }
+  lastDeletion = removed; // already ascending by original index -- see undoDeletion()
+  selectedIds = new Set();
+  bookmarkEntries = workingTree.filter((e) => !e.isFolder && e.url);
+  recomputeDuplicates();
+  renderCounters();
+  renderResultsTable();
+  renderDuplicates();
+  renderCollectionStatus();
+  renderActionBar();
+}
+
+// Re-inserts the most recent deletion's entries at their recorded original
+// indices, processed ascending -- each insertion only shifts indices AFTER
+// it, so an earlier recorded index is never invalidated by inserting a
+// later one first. Reproduces the exact original array, including each
+// restored bookmark's original folder (parentId) and sibling position.
+function undoDeletion() {
+  if (!lastDeletion) return;
+  for (const r of lastDeletion) {
+    workingTree.splice(r.index, 0, r.entry);
+  }
+  lastDeletion = null;
+  bookmarkEntries = workingTree.filter((e) => !e.isFolder && e.url);
+  recomputeDuplicates();
+  renderCounters();
+  renderResultsTable();
+  renderDuplicates();
+  renderCollectionStatus();
+  renderActionBar();
 }
 
 // --- Lifecycle: explicit Exit button + heartbeat (covers the user just
@@ -655,31 +671,16 @@ el('btnRetestFailed').addEventListener('click', () => {
   });
   runScan(entries, { forceRetest: true });
 });
-// "Select/deselect all visible": an explicit per-row decision for every
-// currently-visible (filtered) bookmark -- exclude when checking, force-keep
-// when unchecking (not merely removing any existing override), so the
-// header checkbox's own state always matches what every visible row's
-// checkbox shows immediately afterward. Never touches a bookmark hidden by
-// the active filter.
+// "Select/deselect all visible": adjusts `selectedIds` for every currently-
+// visible (filtered) bookmark only -- a hidden bookmark's selection is
+// never read or written here, so it keeps whatever it already had.
 el('selectAllVisible').addEventListener('change', (e) => {
   const checked = e.target.checked;
   for (const entry of getFilteredEntries()) {
-    exclusionOverrideById.set(entry.id, checked ? 'exclude' : 'keep');
+    if (checked) selectedIds.add(entry.id);
+    else selectedIds.delete(entry.id);
   }
-  invalidateApproval();
-  renderExclusionReview();
-  renderResultsTable();
-});
-
-// "Clear Selections": a full reset of every explicit per-row decision,
-// visible or not -- distinct from "deselect all visible" above, which
-// forces every visible row to an explicit "keep" rather than removing the
-// decision entirely. This reverts every bookmark to whatever the automatic
-// bulk rules (dead-link/duplicate) alone would decide.
-el('btnClearSelections').addEventListener('click', () => {
-  exclusionOverrideById = new Map();
-  invalidateApproval();
-  renderExclusionReview();
+  renderActionBar();
   renderResultsTable();
 });
 
@@ -691,26 +692,46 @@ el('simpleDupOnlyFilter').addEventListener('change', (e) => {
   simpleDupOnlyFilter = e.target.checked;
   renderResultsTable();
 });
-el('simpleDupExclude').addEventListener('change', (e) => {
-  simpleDupExclude = e.target.checked;
-  applySimpleDuplicateDefault();
-  invalidateApproval();
-  renderExclusionReview();
+
+// Bulk "propose a selection" checkboxes -- a direct stamp over their own
+// candidate set (see deadLinkCandidateIds()/duplicateCandidateIds()): no
+// separate memory of "is this bulk rule still active", so toggling one
+// never fights with a manual per-row click made afterward -- the row's own
+// checkbox is simply checked or not, exactly like every other selection
+// control writing to the same `selectedIds` set.
+el('selectDeadLinks').addEventListener('change', (e) => {
+  const checked = e.target.checked;
+  for (const id of deadLinkCandidateIds()) {
+    if (checked) selectedIds.add(id);
+    else selectedIds.delete(id);
+  }
+  renderActionBar();
+  renderResultsTable();
+});
+el('selectDuplicates').addEventListener('change', (e) => {
+  const checked = e.target.checked;
+  for (const id of duplicateCandidateIds()) {
+    if (checked) selectedIds.add(id);
+    else selectedIds.delete(id);
+  }
+  renderActionBar();
   renderResultsTable();
   renderDuplicates();
 });
+
 el('btnExportHtml').addEventListener('click', () => exportAllEntries('html'));
 el('btnExportJson').addEventListener('click', () => exportAllEntries('json'));
+el('btnExportWorkingHtml').addEventListener('click', () => exportWorkingCollection('html'));
+el('btnExportWorkingJson').addEventListener('click', () => exportWorkingCollection('json'));
 
-el('exportExcludeBroken').addEventListener('change', () => {
-  invalidateApproval();
-  renderExclusionReview();
+// --- Action bar: the one place selection turns into an actual action. ---
+el('btnExportSelectedHtml').addEventListener('click', () => exportSelected('html'));
+el('btnExportSelectedJson').addEventListener('click', () => exportSelected('json'));
+el('btnDeleteSelected').addEventListener('click', () => deleteSelected());
+el('btnClearSelection').addEventListener('click', () => {
+  selectedIds = new Set();
+  renderActionBar();
   renderResultsTable();
+  renderDuplicates();
 });
-el('approveExclusions').addEventListener('change', (e) => {
-  exclusionsApproved = e.target.checked;
-  el('btnExportCleanedHtml').disabled = !exclusionsApproved;
-  el('btnExportCleanedJson').disabled = !exclusionsApproved;
-});
-el('btnExportCleanedHtml').addEventListener('click', () => exportCleaned('html'));
-el('btnExportCleanedJson').addEventListener('click', () => exportCleaned('json'));
+el('btnUndoDelete').addEventListener('click', () => undoDeletion());
