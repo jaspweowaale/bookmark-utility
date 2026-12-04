@@ -243,6 +243,113 @@ var sharedTransport = &http.Transport{
 	MaxIdleConns:        100,
 	MaxIdleConnsPerHost: 10,
 	IdleConnTimeout:     30 * time.Second,
+	// Respects HTTP_PROXY/HTTPS_PROXY/NO_PROXY if the user has them set --
+	// previously nil (Transport's zero value), which silently bypassed any
+	// configured proxy/VPN-adjacent infrastructure entirely regardless of
+	// system settings. Does NOT read Windows' system-level proxy settings
+	// (WinINET/WinHTTP/PAC) -- Go's standard library has no built-in
+	// support for those; only explicit environment variables are honored.
+	// If stricter enforcement is required, configure HTTP_PROXY/HTTPS_PROXY
+	// before launching this executable; there is no in-app setting for it
+	// (deliberately -- see "Keep Simple Mode simple" and the general
+	// instruction against adding configuration controls).
+	Proxy: http.ProxyFromEnvironment,
+	// See safeDialContext below.
+	DialContext: safeDialContext,
+}
+
+// Swappable for tests -- production default is the real resolver. No real
+// DNS lookup is needed to verify the refusal logic deterministically.
+var lookupIPAddr = net.DefaultResolver.LookupIPAddr
+
+// Swappable for tests, deliberately NOT called inline as
+// http.ProxyFromEnvironment -- that function reads HTTP_PROXY/HTTPS_PROXY/
+// NO_PROXY exactly once per process (internal sync.Once) and ignores any
+// later change, which is correct and harmless for a real launch (the env
+// is set before this exe starts) but makes it unsuitable to toggle inside
+// a single test binary. Production default is the real one.
+var proxyFunc = http.ProxyFromEnvironment
+
+// safeDialContext is installed as sharedTransport.DialContext. A plain
+// Transport resolves DNS as an internal, invisible step of dialing, AFTER
+// any earlier hostname-TEXT check (isExcludedHost on the original URL,
+// probeCheckRedirect on a redirect target) has already passed -- so a
+// public-looking hostname that resolves to a private/internal address is
+// never caught by either of those, and nothing stops the connection from
+// completing. This closes that gap: resolve the hostname here, check
+// EVERY returned address against the exact same exclusion policy, and
+// only if ALL of them pass, connect directly to one of the validated IPs
+// (never re-resolving the hostname a second time) -- so there is no
+// window between "checked" and "connected" for DNS to hand back a
+// different answer (the DNS-rebinding / time-of-check-to-time-of-use
+// gap a plain Transport has no defense against at all). TLS
+// certificate/hostname verification is unaffected: Go's Transport derives
+// the TLS ServerName from the request's own URL/Host, not from whatever
+// literal address string DialContext dials, so verification still runs
+// against the real hostname regardless of which validated IP was used.
+//
+// Because this is installed on the Transport itself, it is the single
+// enforcement point for the initial request, the HEAD->GET retry (a
+// second, independent request through the same Transport), AND every
+// redirect hop -- probeCheckRedirect's own text-based check still runs
+// first for redirects as a fast-path/belt-and-suspenders layer, but this
+// is the deeper check for whatever that text check could not know in
+// advance.
+//
+// Proxy carve-out: if a proxy is configured (HTTP_PROXY/HTTPS_PROXY/
+// NO_PROXY) for this specific host, this function defers to it entirely
+// rather than resolving/validating anything itself. This is deliberate,
+// not a loophole -- DialContext cannot reliably distinguish "dialing the
+// user's own explicitly-configured proxy (commonly and legitimately a
+// private address, e.g. a corporate proxy on the LAN)" from "dialing the
+// real target" at this layer, and refusing to dial a private-address
+// proxy would silently break the exact proxy configuration this change
+// is meant to respect. The existing hostname-text checks (isExcludedHost)
+// still apply to the original URL regardless of proxy configuration.
+func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+
+	if probeReq, perr := http.NewRequest("GET", fmt.Sprintf("http://%s/", host), nil); perr == nil {
+		if proxyURL, _ := proxyFunc(probeReq); proxyURL != nil {
+			var dialer net.Dialer
+			return dialer.DialContext(ctx, network, addr)
+		}
+	}
+
+	if isExcludedHost(host) {
+		// Catches an IP literal already present in the address -- normally
+		// already refused earlier (isExcludedHost on the original URL), but
+		// kept here too so this function is correct and self-contained on
+		// its own, independent of what already ran before it.
+		return nil, fmt.Errorf("%s is a private/internal address, refused", host)
+	}
+
+	addrs, err := lookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("no addresses found for %s", host)
+	}
+	for _, a := range addrs {
+		if isExcludedIP(a.IP) {
+			return nil, fmt.Errorf("%s resolves to a private/internal address (%s), refused", host, a.IP.String())
+		}
+	}
+
+	var dialer net.Dialer
+	var lastErr error
+	for _, a := range addrs {
+		conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(a.IP.String(), port))
+		if dialErr == nil {
+			return conn, nil
+		}
+		lastErr = dialErr
+	}
+	return nil, lastErr
 }
 
 // probeCheckRedirect enforces the production redirect-safety rule (the
@@ -302,6 +409,14 @@ func doProbe(target *url.URL, method string, timeout time.Duration) probeResult 
 	}
 }
 
+// isExcludedIP centralizes the loopback/private/link-local rule so both
+// isExcludedHost (an IP literal written directly in a URL's hostname) and
+// safeDialContext (whatever a hostname ACTUALLY resolves to) use the exact
+// same check -- one source of truth, not two copies that could drift.
+func isExcludedIP(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast()
+}
+
 // isExcludedHost mirrors src/linktest.js's rule closely enough for this
 // safety-only purpose (it does not need to be byte-identical — Go's
 // net.IP helpers additionally cover IPv6 private/link-local ranges that
@@ -318,7 +433,7 @@ func isExcludedHost(host string) bool {
 		return true // bare hostnames ("router", "nas") are almost always internal
 	}
 	if ip := net.ParseIP(h); ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		if isExcludedIP(ip) {
 			return true
 		}
 	}

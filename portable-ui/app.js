@@ -322,6 +322,11 @@ function renderCounters() {
   const working = bookmarkEntries.reduce(
     (n, e) => n + ((resultsByUrl[e.url] && resultsByUrl[e.url].classification === 'working') ? 1 : 0), 0);
   const dead = bookmarkEntries.reduce((n, e) => n + (linktest.isConfirmedBroken(resultsByUrl[e.url]) ? 1 : 0), 0);
+  // Shown separately from working/dead so a safety-skipped bookmark (private
+  // address, embedded credentials, a recognizable sensitive-link pattern, or
+  // an unsupported scheme) is never confused with an untested or a broken
+  // one -- see simplelabels.js for the reason shown per-row.
+  const skipped = bookmarkEntries.reduce((n, e) => n + ((resultsByUrl[e.url] && resultsByUrl[e.url].classification === 'skipped') ? 1 : 0), 0);
   const container = el('counters');
   container.textContent = '';
   const extraCopies = duplicateGroups.reduce((n, g) => n + g.entries.length - 1, 0);
@@ -329,6 +334,7 @@ function renderCounters() {
     ['Bookmarks', bookmarkEntries.length],
     ['Working', working],
     ['Dead links', dead],
+    ['Skipped', skipped],
     ['Duplicate groups', duplicateGroups.length],
     ['Extra copies', extraCopies],
   ]) {

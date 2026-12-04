@@ -11,9 +11,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -246,6 +249,119 @@ func TestProbeCheckRedirect_DirectUnitTest(t *testing.T) {
 	if err := probeCheckRedirect(publicReq, via9); err != nil {
 		t.Errorf("expected probeCheckRedirect to allow the 10th hop (len(via)==9), got: %v", err)
 	}
+}
+
+// --- safeDialContext: the deeper, DNS-resolution-level safety check -----
+// (closes the gap that hostname-TEXT checks like isExcludedHost/
+// probeCheckRedirect cannot: a public-looking hostname that resolves to a
+// private/internal address). lookupIPAddr is swapped for a fake resolver
+// so these are deterministic and require no real DNS or network access,
+// same philosophy as withMockClient above.
+
+func withMockResolver(t *testing.T, fn func(ctx context.Context, host string) ([]net.IPAddr, error), run func()) {
+	t.Helper()
+	original := lookupIPAddr
+	lookupIPAddr = fn
+	defer func() { lookupIPAddr = original }()
+	run()
+}
+
+func TestSafeDialContext_RefusesWhenResolvedAddressIsPrivate(t *testing.T) {
+	withMockResolver(t, func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("192.168.1.50")}}, nil
+	}, func() {
+		_, err := safeDialContext(context.Background(), "tcp", "public-looking.invalid:80")
+		if err == nil {
+			t.Fatal("expected refusal when the resolved address is private, got no error")
+		}
+		if !contains(err.Error(), "private/internal address") {
+			t.Errorf("expected the private-address refusal message, got: %q", err.Error())
+		}
+	})
+}
+
+func TestSafeDialContext_RefusesIfAnyResolvedAddressIsPrivate_EvenIfNotFirst(t *testing.T) {
+	// A multi-answer DNS response where only ONE of several addresses is
+	// private must still refuse entirely -- never silently pick the
+	// "safe-looking" address and connect to that one, since which address
+	// actually gets used for the real connection is not something this
+	// layer controls once past validation.
+	withMockResolver(t, func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		return []net.IPAddr{
+			{IP: net.ParseIP("203.0.113.9")}, // TEST-NET-3, public-range
+			{IP: net.ParseIP("10.0.0.5")},    // private
+		}, nil
+	}, func() {
+		_, err := safeDialContext(context.Background(), "tcp", "public-looking.invalid:80")
+		if err == nil {
+			t.Fatal("expected refusal when ANY resolved address is private, got no error")
+		}
+	})
+}
+
+func TestSafeDialContext_AllowsResolvedPublicAddress_ThroughToTheRealDialAttempt(t *testing.T) {
+	// 203.0.113.0/24 is TEST-NET-3 (RFC 5737) -- reserved for
+	// documentation, guaranteed not to have a real listener, safe to dial
+	// without ever reaching an actual external service. A short-deadline
+	// context makes the resulting connect failure/timeout fast. The point
+	// of this test is what error we get: a real dial-level failure, NOT
+	// our own "private/internal address, refused" message -- proving the
+	// safety check itself did not block a legitimate public address.
+	withMockResolver(t, func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("203.0.113.7")}}, nil
+	}, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		_, err := safeDialContext(ctx, "tcp", "public-looking.invalid:80")
+		if err == nil {
+			t.Fatal("expected a real connection failure (nothing listens on TEST-NET-3), got success")
+		}
+		if contains(err.Error(), "private/internal address") {
+			t.Errorf("a public resolved address must not be refused by our own check, got: %q", err.Error())
+		}
+	})
+}
+
+func TestSafeDialContext_RefusesWhenHostnameItselfIsAnExcludedLiteral(t *testing.T) {
+	// Self-contained check: even if isExcludedHost somehow wasn't already
+	// applied upstream, safeDialContext refuses a private IP literal
+	// address on its own, without needing to consult the (unused in this
+	// case) mock resolver at all.
+	_, err := safeDialContext(context.Background(), "tcp", "192.168.1.1:80")
+	if err == nil || !contains(err.Error(), "private/internal address") {
+		t.Errorf("expected refusal for a private IP literal, got: %v", err)
+	}
+}
+
+func TestSafeDialContext_ProxyConfigured_DefersEntirelyRatherThanRefusingAPrivateProxyAddress(t *testing.T) {
+	// A corporate/LAN proxy is commonly and legitimately on a private
+	// address. If a proxy is configured, safeDialContext must defer to it
+	// rather than refuse -- otherwise turning on proxy support would
+	// silently break the exact proxy configurations it's meant to respect.
+	// Swaps proxyFunc directly rather than the HTTP_PROXY env var --
+	// http.ProxyFromEnvironment reads the environment exactly once per
+	// process (internal sync.Once) and would silently ignore a change made
+	// here, inside an already-running test binary.
+	originalProxyFunc := proxyFunc
+	proxyFunc = func(req *http.Request) (*url.URL, error) {
+		return url.Parse("http://192.168.1.99:3128")
+	}
+	defer func() { proxyFunc = originalProxyFunc }()
+
+	withMockResolver(t, func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		t.Error("lookupIPAddr must not be consulted at all when a proxy is configured for this host")
+		return nil, fmt.Errorf("should not be called")
+	}, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		_, err := safeDialContext(ctx, "tcp", "public-looking.invalid:80")
+		// A real dial to the (nonexistent, on this test machine) proxy
+		// address is expected to fail -- the point is WHICH failure: not
+		// our own refusal, and the resolver above must never be invoked.
+		if err != nil && contains(err.Error(), "private/internal address") {
+			t.Errorf("must defer to the configured proxy, not refuse it as a private address: %v", err)
+		}
+	})
 }
 
 func contains(haystack, needle string) bool {

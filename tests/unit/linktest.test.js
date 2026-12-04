@@ -1,5 +1,5 @@
 import { test, assert, assertEqual } from '../harness.js';
-import { classify, isExcludedHost, isConfirmedBroken, isExcludedAsBroken, testOneUrl, runLinkTests } from '../../src/linktest.js';
+import { classify, isExcludedHost, isConfirmedBroken, isExcludedAsBroken, testOneUrl, runLinkTests, sensitiveUrlReason, safeUrlParse } from '../../src/linktest.js';
 
 test('classify: 404/410 are distinct from generic 4xx', () => {
   assertEqual(classify(404, false), 'not-found');
@@ -148,6 +148,60 @@ test('testOneUrl: non-http(s) scheme is skipped without making any network call'
     const r = await testOneUrl('mailto:someone@example.com', { timeoutMs: 1000 });
     assertEqual(r.classification, 'skipped');
     assertEqual(r.skipReason, 'unsupported-scheme');
+  }));
+
+// --- Network-safety remediation: embedded credentials + sensitive-link
+// heuristic, both checked before any request is made -----------------------
+
+test('testOneUrl: embedded username/password is skipped without making any network call', () =>
+  mockWrap([], async () => {
+    const r = await testOneUrl('https://user:secretpass@example.com/path', { timeoutMs: 1000 });
+    assertEqual(r.classification, 'skipped');
+    assertEqual(r.skipReason, 'embedded-credentials');
+  }));
+
+test('testOneUrl: username only (no password) is still treated as embedded credentials', () =>
+  mockWrap([], async () => {
+    const r = await testOneUrl('https://justauser@example.com/path', { timeoutMs: 1000 });
+    assertEqual(r.classification, 'skipped');
+    assertEqual(r.skipReason, 'embedded-credentials');
+  }));
+
+test('testOneUrl: a recognizable password-reset path is skipped without making any network call', () =>
+  mockWrap([], async () => {
+    const r = await testOneUrl('https://example.com/account/reset-password?uid=5', { timeoutMs: 1000 });
+    assertEqual(r.classification, 'skipped');
+    assertEqual(r.skipReason, 'sensitive-url');
+    assert(r.skipDetail.includes('reset-password'));
+  }));
+
+test('testOneUrl: a one-time-token query parameter is skipped without making any network call', () =>
+  mockWrap([], async () => {
+    const r = await testOneUrl('https://example.com/login?magic_token=abc123', { timeoutMs: 1000 });
+    assertEqual(r.classification, 'skipped');
+    assertEqual(r.skipReason, 'sensitive-url');
+    assert(r.skipDetail.includes('magic_token'), 'reason should name the parameter, never its value');
+    assert(!r.skipDetail.includes('abc123'), 'the actual token VALUE must never appear in the skip reason');
+  }));
+
+test('sensitiveUrlReason: an ordinary bookmark with a generic "token" query param is NOT flagged (conservative, avoids common false positives)', () => {
+  const parsed = safeUrlParse('https://example.com/share?token=xyz&utm_source=newsletter');
+  assertEqual(sensitiveUrlReason(parsed), null);
+});
+
+test('sensitiveUrlReason: an ordinary bookmark with no sensitive markers is not flagged', () => {
+  const parsed = safeUrlParse('https://example.com/blog/my-article?page=2');
+  assertEqual(sensitiveUrlReason(parsed), null);
+});
+
+test('testOneUrl: embedded-credentials check takes precedence and still never calls the network even on a private host', () =>
+  mockWrap([], async () => {
+    const r = await testOneUrl('http://user:pass@192.168.1.1/admin', { timeoutMs: 1000 });
+    assertEqual(r.classification, 'skipped');
+    // Either skip reason is a correct, safe outcome here (both skip before
+    // any request); what matters is that no network call was made at all,
+    // which mockWrap([]) already enforces (it throws if fetch is invoked).
+    assert(r.skipReason === 'private-or-internal' || r.skipReason === 'embedded-credentials');
   }));
 
 // --- runLinkTests cancellation (regression for a real bug found 2026-12-03

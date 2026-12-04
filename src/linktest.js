@@ -93,6 +93,51 @@ async function fetchOnce(url, method, timeoutMs) {
   return httpProbe(url, method, timeoutMs);
 }
 
+// Conservative on purpose: path keywords are the strong signal; query-
+// parameter NAMES (never values -- the secret always lives in the value,
+// which this never reads or logs) are a narrower secondary signal,
+// restricted to names strongly associated with single-use tokens
+// specifically, not an ambiguous bare "token" that ordinary tracking/
+// pagination links also commonly use. This is a heuristic and is
+// documented as such wherever it's surfaced to the user (simplelabels.js)
+// -- it cannot identify every sensitive URL, only catch common,
+// recognizable patterns, and prefers under-matching (letting a URL
+// through to a real scan) over inventing false confidence either way.
+const SENSITIVE_PATH_KEYWORDS = [
+  'reset-password', 'reset_password', 'resetpassword',
+  'forgot-password', 'forgot_password', 'forgotpassword',
+  'password-reset', 'password_reset',
+  'magic-link', 'magic_link', 'magiclogin', 'magic-login',
+  'passwordless-login', 'passwordless_login', 'passwordless',
+  'confirm-email', 'confirm_email', 'verify-email', 'verify_email', 'email-verification',
+  'unlock-account', 'unlock_account',
+  'one-time-login', 'one_time_login', 'otp-login', 'otp_login',
+];
+
+const SENSITIVE_QUERY_KEYS = [
+  'reset_token', 'resettoken', 'reset-token',
+  'magic_token', 'magictoken',
+  'confirm_token', 'confirmtoken', 'verification_token', 'verificationtoken',
+  'otp', 'one_time_token', 'onetimetoken',
+  'signin_token', 'signintoken', 'login_token', 'logintoken',
+];
+
+// Returns a short, human-readable reason (the matched path keyword or
+// query parameter NAME only -- never a value) if the url looks like a
+// password-reset/magic-login/email-verification/single-use link, else
+// null.
+export function sensitiveUrlReason(parsed) {
+  const path = parsed.pathname.toLowerCase();
+  for (const kw of SENSITIVE_PATH_KEYWORDS) {
+    if (path.includes(kw)) return `path contains "${kw}"`;
+  }
+  for (const key of parsed.searchParams.keys()) {
+    const k = key.toLowerCase();
+    if (SENSITIVE_QUERY_KEYS.includes(k)) return `query parameter "${key}" present`;
+  }
+  return null;
+}
+
 export async function testOneUrl(url, { timeoutMs = 10000 } = {}) {
   const timestamp = new Date().toISOString();
   const parsed = safeUrlParse(url);
@@ -101,6 +146,17 @@ export async function testOneUrl(url, { timeoutMs = 10000 } = {}) {
   }
   if (isExcludedHost(parsed.hostname)) {
     return { url, timestamp, method: 'none', classification: 'skipped', skipReason: 'private-or-internal', httpStatus: null };
+  }
+  // Checked before any request is made and before anything is persisted --
+  // the username/password themselves are never read into the result,
+  // never transmitted, never logged anywhere beyond this boolean fact.
+  // The bookmark entry itself is untouched; only the scan is skipped.
+  if (parsed.username || parsed.password) {
+    return { url, timestamp, method: 'none', classification: 'skipped', skipReason: 'embedded-credentials', httpStatus: null };
+  }
+  const sensitiveReason = sensitiveUrlReason(parsed);
+  if (sensitiveReason) {
+    return { url, timestamp, method: 'none', classification: 'skipped', skipReason: 'sensitive-url', skipDetail: sensitiveReason, httpStatus: null };
   }
 
   let r = await fetchOnce(url, 'HEAD', timeoutMs);

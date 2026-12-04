@@ -23,6 +23,27 @@ test('simpleStatus: skipped (private/internal) is neither "Working" nor dead', (
   assertEqual(simpleStatus({ classification: 'skipped', method: 'none' }).label, 'Not checked');
 });
 
+test('simpleStatus: each skip reason gets its own distinct, accurate explanation, not a generic one', () => {
+  const privateResult = simpleStatus({ classification: 'skipped', method: 'none', skipReason: 'private-or-internal' });
+  const schemeResult = simpleStatus({ classification: 'skipped', method: 'none', skipReason: 'unsupported-scheme' });
+  const credsResult = simpleStatus({ classification: 'skipped', method: 'none', skipReason: 'embedded-credentials' });
+  const sensitiveResult = simpleStatus({ classification: 'skipped', method: 'none', skipReason: 'sensitive-url', skipDetail: 'path contains "reset-password"' });
+
+  for (const r of [privateResult, schemeResult, credsResult, sensitiveResult]) {
+    assertEqual(r.label, 'Not checked');
+  }
+  assert(privateResult.explain.includes('local network'));
+  assert(schemeResult.explain.includes('web address'));
+  assert(credsResult.explain.includes('username/password'));
+  assert(sensitiveResult.explain.includes('password-reset'));
+  assert(sensitiveResult.explain.includes('reset-password'), 'should surface the specific match reason');
+
+  // All four must be genuinely distinct strings -- the bug this fixes was
+  // every skip reason showing the identical "local network address" text.
+  const explains = new Set([privateResult.explain, schemeResult.explain, credsResult.explain, sensitiveResult.explain]);
+  assertEqual(explains.size, 4);
+});
+
 test('simpleStatus: timeout, auth, rate-limit, and 5xx all say "Could not verify", never dead', () => {
   const cases = [
     { classification: 'connection-failed', method: 'GET', timedOut: true },

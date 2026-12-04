@@ -22,6 +22,23 @@ export function simpleStatus(result) {
     return { label: 'Redirected', explain: 'This link forwards to a different address, but it works.' };
   }
   if (result.classification === 'skipped') {
+    // Reason-specific: a bookmark can be skipped for several unrelated
+    // reasons (private/internal address, unsupported scheme, embedded
+    // credentials, or a recognizable sensitive-link pattern) -- showing
+    // the same "local network address" text for all of them was actively
+    // misleading for the other three. Heuristic detection is documented
+    // here, in the one place a user actually sees it, not just in a code
+    // comment: it cannot identify every sensitive URL, only catch common,
+    // recognizable patterns, and may occasionally flag a safe one.
+    if (result.skipReason === 'unsupported-scheme') {
+      return { label: 'Not checked', explain: "This isn't a web address (http/https), so it was skipped automatically." };
+    }
+    if (result.skipReason === 'embedded-credentials') {
+      return { label: 'Not checked', explain: 'This link has a username/password built into it, so it was skipped automatically to avoid sending them.' };
+    }
+    if (result.skipReason === 'sensitive-url') {
+      return { label: 'Not checked', explain: `This looks like a password-reset, login, or one-time link (${result.skipDetail || 'pattern match'}), so it was skipped automatically.` };
+    }
     return { label: 'Not checked', explain: 'This points to a local network address, so it was skipped automatically.' };
   }
 

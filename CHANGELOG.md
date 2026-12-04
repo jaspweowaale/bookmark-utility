@@ -1,5 +1,110 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-04 twelfth pass — pre-scan network-safety remediation)
+
+Targeted remediation of specific gaps identified in a dedicated read-only
+safety review, before the real bookmark collection is scanned. Not a
+general security redesign -- four required corrections plus matching UI
+changes.
+
+- **Embedded URL credentials** (`src/linktest.js`): a bookmark with a
+  `user:pass@host` URL is now skipped before any request is made --
+  `skipReason: 'embedded-credentials'`. The username/password are never
+  read into the result, never transmitted, never logged beyond this one
+  boolean fact. The bookmark entry itself is completely untouched (same
+  as every other skip reason).
+- **DNS resolution / dial-level safety, the deep fix** (`main.go`): a
+  plain `http.Transport` resolves DNS as an invisible step of dialing,
+  *after* any hostname-TEXT check (`isExcludedHost` on the original URL,
+  `probeCheckRedirect` on a redirect target) has already passed -- so a
+  public-looking hostname that actually resolves to a private/internal
+  address was never caught by either. New `safeDialContext`, installed as
+  `sharedTransport.DialContext`, resolves the hostname itself, checks
+  **every** returned address against the same exclusion policy, and only
+  if all pass, connects directly to a validated IP (never re-resolving
+  the hostname again) -- closing the DNS-rebinding / time-of-check-to-
+  time-of-use gap a plain Transport has no defense against. TLS
+  certificate/hostname verification is unaffected (Go derives the TLS
+  ServerName from the request's own URL/Host, not from whatever address
+  DialContext dials). Because this sits on the Transport itself, it is
+  one enforcement point covering the initial request, the HEAD->GET
+  retry, and every redirect hop alike -- not three separate patches.
+  `isExcludedIP` extracted so `isExcludedHost` and `safeDialContext` share
+  one rule instead of two copies that could drift.
+- **Sensitive-URL heuristic** (`src/linktest.js`): new
+  `sensitiveUrlReason()` recognizes common password-reset/magic-login/
+  email-verification/single-use-link path keywords and a narrow set of
+  one-time-token query **parameter names** (never values -- the actual
+  secret always lives in the value, which this never reads or logs).
+  Conservative by design: prefers under-matching (letting a URL through
+  to a real scan) over false confidence either way, and deliberately
+  excludes ambiguous generic names like a bare `token` that ordinary
+  tracking/pagination links also commonly use. Explicitly a heuristic,
+  documented as such everywhere it's surfaced -- it cannot identify every
+  sensitive URL. Matched bookmarks are skipped (`skipReason: 'sensitive-url'`),
+  never modified.
+- **Proxy handling** (`main.go`): `sharedTransport.Proxy` was unset
+  (Go's zero-value default = no proxy), silently bypassing any configured
+  HTTP/HTTPS/SOCKS-via-HTTP proxy regardless of system settings. Now set
+  to `http.ProxyFromEnvironment` (respects `HTTP_PROXY`/`HTTPS_PROXY`/
+  `NO_PROXY`). Explicitly disclosed, not silently accepted: this does NOT
+  read Windows' system-level proxy settings (WinINET/WinHTTP/PAC) -- only
+  environment variables, since Go's standard library has no built-in
+  support for the former and that scope increase wasn't warranted here.
+  No new in-app configuration control was added (deliberately -- keeps
+  Simple Mode simple; set the env vars before launching if needed).
+  **Does not undermine the private-address protection**: when a proxy is
+  configured for a given host, `safeDialContext` defers to it entirely
+  rather than resolving/validating anything itself -- a corporate/LAN
+  proxy is commonly and legitimately on a private address, and refusing
+  to dial it would silently break the exact configuration this change is
+  meant to respect. The hostname-text checks on the original URL still
+  apply regardless of proxy configuration.
+- **UI**: new "Skipped" counter (distinct from Working/Dead) in both
+  modes' stat row. `simplelabels.js`'s `simpleStatus()` now gives each
+  skip reason its own accurate explanation instead of always showing the
+  "local network address" text regardless of why a bookmark was actually
+  skipped (a real, pre-existing defect this pass also fixed in passing --
+  `unsupported-scheme` skips, for example, were previously mislabeled).
+  Skipped bookmarks were already structurally excluded from the "Select
+  confirmed dead links" bulk action (`isConfirmedBroken()` never matches
+  `classification: 'skipped'`) -- re-verified live, not just assumed. No
+  new configuration controls added anywhere.
+- **Go tests**: 5 new (`TestSafeDialContext_*`), using a swappable
+  `lookupIPAddr` (no real DNS) and a swappable `proxyFunc` (avoids
+  `http.ProxyFromEnvironment`'s internal env-var caching, which would
+  otherwise make a proxy-config test order-dependent and flaky) -- proves
+  refusal on a private resolved address (including when only ONE of
+  several resolved addresses is private), proves a public resolved
+  address is NOT blocked (reaches a real dial attempt against TEST-NET-3,
+  RFC 5737, which cannot have a real listener), and proves the proxy
+  carve-out actually defers rather than refusing. 15/15 Go tests pass.
+- **JS tests**: 8 new, including a direct test that the actual secret
+  VALUE never appears anywhere in a skip reason (only the parameter
+  NAME), and that an ordinary bookmark with a generic `token` or no
+  sensitive markers at all is correctly left alone. 56/56 JS unit tests
+  pass (was 48).
+- **Live end-to-end verification**, real rebuilt exe, synthetic-only
+  fixture (ordinary public URL + credentialed URL + password-reset URL +
+  magic-token URL + private-address URL, never the real collection):
+  counters correctly show 1 working / 4 skipped; each skip reason's
+  explain text is accurate and distinct; the ordinary public URL was
+  still actually scanned (confirms the new checks don't over-block); the
+  bulk dead-link action selects none of the four skipped entries.
+  Regression: hierarchy suite 23/23, selection-and-action suite 34/34,
+  unaffected.
+- **Remaining, disclosed, not fixed in this pass** (per explicit scope --
+  targeted remediation, not a general redesign): HEAD requests are still
+  not guaranteed side-effect-free against a poorly-built endpoint (reduced
+  by HEAD-first, not eliminated -- inherent to any automated link
+  checker); a proxy's own connection to the real target, once deferred
+  to, is outside this tool's visibility; Windows system-level proxy
+  settings (WinINET/WinHTTP/PAC) are not read, only environment
+  variables.
+- Rebuilt the portable release exe. New SHA-256
+  `856B9945827B05F08B08CC28D94F068FC81E8C2EB6983C6C034819CD1133D314`,
+  7,656,448 bytes.
+
 ## Unreleased (continued, 2026-12-04 eleventh pass — real defect found during hands-on testing: backend self-terminating under normal use)
 
 - **Real defect found and fixed**: hands-on testing hit "nothing happens"
