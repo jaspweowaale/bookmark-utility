@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-04 end-of-day closeout — verification only, no code changes)
+
+Full detail: `HANDOVER_20261204.md`. Verified git HEAD `1bb3b3d`, working
+tree clean. **Correction to the previously-reported exe hash**: `856b9945...`
+does not reproduce on rebuild; investigated via a clean `git worktree`
+checkout and a byte-for-byte diff against the live working tree --
+confirmed identical modulo line endings only (CRLF in a clean checkout vs.
+LF in the live, in-place-edited working tree; `go:embed` reads literal
+disk bytes, so this alone explains the hash difference with zero actual
+content/logic drift). **Current, reproducible hash going forward:
+`670A20FFB81337194C3556AB84D22AF4D554246BF4120FD8DF6EEBE6F6A1651D`**.
+Swept today's disposable test artifacts (CfT profiles, empty
+`bookmark-utility-data/`); confirmed the user's real Brave profile/
+bookmarks were never touched. No test suites rerun (no discrepancy found
+that warranted it) and no code changed in this pass.
+
 ## Unreleased (continued, 2026-12-04 twelfth pass — pre-scan network-safety remediation)
 
 Targeted remediation of specific gaps identified in a dedicated read-only
