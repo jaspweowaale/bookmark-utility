@@ -51,6 +51,12 @@ storage.setStorageBackend({
   clear: (storeName) => apiCall('/api/storage/clear', { store: storeName }),
 });
 
+// The complete parsed list (folders AND bookmarks, carrying id/parentId for
+// structural reconstruction) -- feeds export only. The cleaning/scan/
+// duplicate UI below never reads this directly; it only ever sees
+// `bookmarkEntries` (the bookmark-only subset), same split the browser
+// extension's `flatEntries`/`bookmarkEntries` already use.
+let importedTree = [];
 let bookmarkEntries = [];
 let resultsByUrl = {};
 let manualVerificationByUrl = {};
@@ -316,7 +322,13 @@ async function handleImportFile(file) {
     el('importSummary').textContent = `Could not parse file: ${err.message}`;
     return;
   }
-  bookmarkEntries = items.filter((it) => it.url).map((it, i) => ({ ...it, id: `local-${i}`, isFolder: false }));
+  // ids now come straight from the parser (stable for this session, unique
+  // across both folders and bookmarks) -- no more local re-numbering, which
+  // used to throw away every folder entry and left export with no way to
+  // reconstruct the original structure (see CHANGELOG for the defect this
+  // replaces).
+  importedTree = items;
+  bookmarkEntries = items.filter((it) => !it.isFolder && it.url);
   resultsByUrl = await storage.getResultsByUrl();
   manualVerificationByUrl = await storage.getManualVerificationByUrl();
   // A fresh import means a fresh set of entries/ids — stale in-memory
@@ -563,22 +575,28 @@ function downloadFile(filename, content, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// Literal, unfiltered export — every imported entry, regardless of any
-// exclusion marked anywhere in the cleaning workflow below. Always a new,
-// separate filename; the imported file itself is never overwritten.
+// Literal, unfiltered export — every imported entry (folders and
+// bookmarks alike), regardless of any exclusion marked anywhere in the
+// cleaning workflow below. Always a new, separate filename; the imported
+// file itself is never overwritten.
 function exportAllEntries(format) {
   if (format === 'html') {
-    downloadFile('bookmarks-export.html', importexport.generateNetscapeHtml(bookmarkEntries), 'text/html');
+    downloadFile('bookmarks-export.html', importexport.generateNetscapeHtml(importedTree), 'text/html');
   } else {
-    downloadFile('bookmarks-export.json', importexport.generateJsonBackup(bookmarkEntries, resultsByUrl), 'application/json');
+    downloadFile('bookmarks-export.json', importexport.generateJsonBackup(importedTree, resultsByUrl), 'application/json');
   }
 }
 
 // Requires exclusionsApproved — gated by the "I have reviewed..." checkbox,
 // re-required after any exclusion-affecting change (invalidateApproval()).
+// Folders are never excluded, never renamed, never reordered -- only the
+// bookmark entries the cleaning UI actually marked are filtered out; a
+// folder left with zero remaining children still exports (matching "don't
+// auto-remove folders"), same rule the browser extension's own
+// getExportEntries() already applies (`if (e.isFolder) return true;`).
 function exportCleaned(format) {
   if (!exclusionsApproved) return;
-  const entries = bookmarkEntries.filter((e) => !isExcluded(e));
+  const entries = importedTree.filter((e) => e.isFolder || !isExcluded(e));
   if (format === 'html') {
     downloadFile('bookmarks-cleaned.html', importexport.generateNetscapeHtml(entries), 'text/html');
   } else {

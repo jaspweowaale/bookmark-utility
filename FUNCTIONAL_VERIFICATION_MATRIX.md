@@ -297,3 +297,27 @@ are untouched by this change).
 - **Fix:** one line added, `dashboard.css`: `.modal-overlay[hidden] { display: none; }` (specificity 0,2,0 vs. the base rule's 0,1,0 — wins cleanly within the same author origin, no `!important` needed).
 - **Verified, both directions:** post-fix, a fresh reload shows `computedDisplay: "none"` while `hidden: true`; manually toggling `hidden = false` still correctly shows `display: flex` (the legitimate `showAlert()`/`showConfirm()` path is unaffected). Confirmed visually via screenshot (clean dashboard, no stray overlay) and functionally via a real human-driven permission grant + "Test All" click completing correctly afterward (see rows above). Full unit suite re-run after the fix: **38/38, 0 regressions** (expected — this is a pure CSS change, no JS logic touched).
 - **Severity assessment:** release-blocking for the extension as it stood (a real user could not have used the dashboard at all, including the Simple-mode happy path, before this fix) — not merely cosmetic, since the overlay is `position: fixed; inset: 0` and sits at `z-index: 1000`, covering and intercepting pointer input to the entire page. Fixed, not just documented, per this session's instruction to fix genuine defects after reproduction evidence is captured.
+
+## Correction — 2026-12-04: the "folder hierarchy preserved" claims above are wrong for the portable utility
+
+Two rows above (the manual-verification export-defect section, "Export
+counts matched exactly in every round... Folder hierarchy/path... preserved
+in every round", and the portable cleaning-workflow section's "Preserved:
+... folder hierarchy/path and sibling order") are **incorrect as stated for
+the portable utility**, discovered during a hands-on usability test. The
+portable utility's `handleImportFile()` has always discarded every parsed
+folder entry before it ever reaches `generateNetscapeHtml`/
+`generateJsonBackup`, so those functions never had a folder node to
+reconstruct from and every entry silently reattached to the export's root.
+Both verification rounds cited above checked the JSON `path` field (a flat
+array of folder *names*, which survives regardless of this bug) and never
+inspected the HTML output's actual nested `<H3>`/`<DL>` structure — which
+is how a real structural defect went unnoticed across multiple "Verified
+(runtime)" passes. Root cause, fix, and new regression coverage: see
+`CHANGELOG.md`'s folder-hierarchy-preservation entry. The browser
+extension is unaffected in practice (its `flatEntries` already carries
+real folder entries with native ids from `chrome.bookmarks`), though the
+same shared `buildNested()` was, before the fix, also only matching
+folders by name/path rather than id — a latent defect for the one edge
+case of two identically-named sibling folders, fixed as part of the same
+shared-engine change.

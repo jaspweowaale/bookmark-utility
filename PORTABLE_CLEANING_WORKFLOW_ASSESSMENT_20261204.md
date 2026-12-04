@@ -37,6 +37,25 @@ Today: trivially yes, but only at **category granularity** — unchecking a chec
 - JSON export (`generateJsonBackup`): flat list retaining `title`/`url`/`path`/`dateAdded`, plus an attached `testResult` per entry.
 - **Supported metadata** is whatever the Netscape HTML format itself carries (title, URL, `ADD_DATE`) — nothing is lost relative to the source format; there is no favicon/tag/note data to preserve because the format never had any.
 
+> **Correction — 2026-12-04, written during the Simple Mode usability-correction
+> pass, after a real hands-on test.** The paragraph above is **wrong for the
+> portable utility** and should not be relied on. It was based on reading
+> `generateNetscapeHtml`/`parseNetscapeHtml` and the two unit tests in
+> isolation — both of which genuinely do support hierarchy reconstruction
+> **when given folder entries** — without checking what `portable-ui/app.js`'s
+> `handleImportFile()` actually does with the parser's output. That line
+> (present since before this document was written) discards every folder
+> entry at import time (`items.filter((it) => it.url)`), so `buildNested()`
+> never receives one and every bookmark silently reattaches to the export's
+> root regardless of its original folder. The cited unit tests still pass
+> because they hand-construct entries that *do* include folder objects
+> directly, so they never exercised the portable app's real import path —
+> they proved the engine function *can* preserve hierarchy, not that the
+> product *does*. Not fixed when discovered; tracked as a release-blocking
+> data-integrity defect and corrected separately. See `CHANGELOG.md`'s
+> "Simple Mode usability correction" and "folder hierarchy preservation
+> correction" entries for the full account and the fix.
+
 ## 5. Is the original input file protected from accidental overwrite?
 
 **Yes, structurally, not just by convention.** `downloadFile()` always triggers a new browser download with a fixed filename (`bookmarks-cleaned.html`/`.json`), and the import path only ever calls `file.text()` on the user-selected `<input type="file">` — there is no API available in this context that could write back to the originally-selected file even if the code tried to. This was already true before Part B and needs no change.

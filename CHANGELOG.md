@@ -1,5 +1,119 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-04 eighth pass — portable folder-hierarchy preservation, release-blocking data-integrity fix)
+
+- **Root cause**: the portable utility never actually preserved folder
+  structure on export, contradicting prior documentation (corrected
+  separately, see `FUNCTIONAL_VERIFICATION_MATRIX.md` and
+  `PORTABLE_CLEANING_WORKFLOW_ASSESSMENT_20261204.md`). Two layered
+  defects, both in `src/importexport.js`'s shared engine:
+  1. `buildNested()` reconstructed folders by matching
+     `path.concat([title]).join(...)` — i.e. by **name**, not by any
+     stable identity. Two folders sharing a name and parent would
+     silently collide onto one synthetic node.
+  2. `parseNetscapeHtml()`/`parseJsonBackup()` never emitted a folder as
+     its own entry at all — `portable-ui/app.js`'s `handleImportFile()`
+     then additionally filtered out anything without a `url`
+     (`items.filter((it) => it.url)`), so even if (1) were fixed, there
+     was no folder entry left to reconstruct from. Every bookmark
+     silently reattached to the export's root regardless of its original
+     folder, and an empty folder disappeared entirely.
+- **Fix**: every parsed entry (folder or bookmark, both HTML and JSON
+  import paths) now carries a stable `id` and a `parentId` reference,
+  assigned at parse time. `buildNested()` reconstructs by walking
+  `id`/`parentId`, never by name or path string — two folders with the
+  identical name, anywhere, including as direct siblings, now get
+  genuinely distinct nodes. A folder with zero children still gets its
+  own entry (pushed before its `<DL>` is even inspected), so it survives
+  re-export instead of silently vanishing for having nothing inside it.
+- `portable-ui/app.js`: `handleImportFile()` now keeps the complete parsed
+  list (`importedTree`, folders + bookmarks) solely for export, deriving
+  the existing `bookmarkEntries` (bookmark-only, used by scan/clean/
+  duplicate UI, unchanged in every other respect) by filtering it --
+  the same `flatEntries`/`bookmarkEntries` split the browser extension's
+  `dashboard.js` already uses. `exportAllEntries()`/`exportCleaned()` now
+  export `importedTree` (folders always kept, `isFolder || !isExcluded(e)`
+  for the cleaned path) instead of the bookmark-only array -- mirrors
+  `dashboard.js`'s own `getExportEntries()` pattern
+  (`if (e.isFolder) return true;`) exactly, without touching any
+  extension file.
+- JSON schema bumped to `formatVersion: '0.2.0'`: items now carry
+  `id`/`parentId`/`isFolder`, so JSON round-trips hierarchy exactly like
+  HTML (previously JSON had no folder concept at all). Not backward-read
+  with pre-0.2.0 files -- this tool has never been published and has no
+  export in the wild (`RELEASE_PLAN.md`), so there is no legacy file to
+  stay compatible with, and a best-effort reinterpretation of the old
+  flat-`path` shape would reintroduce the exact name-based ambiguity this
+  fix removes. Decision made without explicit guidance; flagged here.
+- Also fixed in the same pass, directly relevant to "preserve supported
+  metadata": `ADD_DATE` (dateAdded) on bookmarks was never actually read
+  back in on HTML import (`parseNetscapeHtml` only captured
+  title/url/path/isFolder) despite `generateNetscapeHtml` writing it out
+  on export -- every HTML-imported-then-reexported bookmark silently lost
+  its original `ADD_DATE`. JSON had the identical gap
+  (`parseJsonBackup` never mapped `dateAdded` back out). Both fixed;
+  folders now also carry and round-trip their own `ADD_DATE`
+  (`<H3 ADD_DATE="...">`), which the format supports but this engine never
+  captured before.
+- **Investigated and deliberately left alone**: the browser extension's
+  `dashboard.js` already carries real `chrome.bookmarks` ids/parentIds on
+  every entry (`src/bookmarks.js`'s `flatten()`), so it is not exposed to
+  defect (2) above. It **was** exposed to defect (1) --
+  `getExportEntries()` passes entries including folders to the same
+  `generateNetscapeHtml()`/`buildNested()`, which used to match folders by
+  name. The shared-engine fix (id/parentId-based) corrects this for the
+  extension too, with no extension file touched. One cosmetic,
+  deliberately-not-fixed side effect: the extension's JSON import
+  (`handleImportFile`, `dashboard.js`) feeds parsed items straight into a
+  flat "review workspace" preview list that only ever expected bookmarks;
+  importing an HTML file with folders via the extension will now also
+  list folder pseudo-items there (as `Title — null`, since folders carry
+  no URL) alongside the bookmarks, which did not happen before this fix.
+  Not corrected here because doing so requires editing `dashboard.js`,
+  which was explicitly out of scope unless the same defect was
+  demonstrated there -- it wasn't, for this specific preview list, which
+  never claimed to show hierarchy at all. Flagged for a separate decision.
+- **Unsupported metadata, reported rather than silently discarded**: the
+  Netscape bookmark format can carry an `ICON` attribute (base64 favicon
+  data) and a `LAST_MODIFIED` attribute; this engine has never captured
+  either, before or after this fix -- there is no tag/note/favicon field
+  anywhere in this tool's data model. Out of scope for this pass (a much
+  larger change, not requested); noted here rather than left
+  undocumented.
+- New tests: `tests/unit/importexport.test.js` rewritten for the
+  id/parentId contract (48 tests total, was 41) -- an independent
+  tree-comparison helper (deliberately not reusing `buildNested()` itself,
+  to avoid a test that could never catch a bug in the function it's
+  testing), identically-named sibling folders, empty folders, 3-level
+  nesting, root-level bookmarks/folders, folder `dateAdded`, duplicate
+  URLs in separate folders, and full-tree HTML+JSON round-trip
+  comparisons. New fixture `tests/fixtures/hierarchy-fixture.html` (two
+  sibling "Archive" folders, an empty folder, 3-level nesting, a
+  duplicate pair, a dead link, a special-character title) drives a new
+  live end-to-end check (real rebuilt exe, Chrome for Testing headless):
+  import → manually exclude two specific bookmarks (no scan, so the
+  result never depends on real network classification) → export cleaned
+  HTML/JSON, re-parsed by the app's own real shared parser (not
+  re-testing the parser's own correctness, which the unit suite already
+  covers independently) and compared structurally. Confirmed: both
+  "Archive" folders survive as distinct nodes; the folder whose only
+  bookmark was excluded still exports, empty, not removed; the
+  originally-empty folder survives the whole pipeline; a duplicate pair
+  across two folders keeps each copy under its own correct parent;
+  special characters round-trip exactly; Export All stays independent of
+  active exclusions (12/12 entries, both excluded bookmarks still
+  present); the original fixture file's SHA-256 is unchanged before vs.
+  after the entire run.
+- Regression: Go test suite clean (unaffected, no `.go` file changed); JS
+  unit suite 48/48; re-ran the previous pass's live Simple Mode workflow
+  check (`sample-bookmarks.html`) end-to-end against the rebuilt exe --
+  still correct, and its cleaned-JSON export now additionally shows the
+  (correct, intended) schema change: 5 items (3 folders + 2 surviving
+  bookmarks) instead of 2, since folders are no longer silently dropped.
+- Rebuilt the portable release exe. New SHA-256
+  `E3E9396930473EED959FD321F3FC341FCCC0DC0C8A5D252C2BC9E602E5AFFAC1`,
+  7,635,456 bytes.
+
 ## Unreleased (continued, 2026-12-04 seventh pass — Simple Mode usability correction)
 
 - **Fixed a usability defect found during the first hands-on desktop test**:
