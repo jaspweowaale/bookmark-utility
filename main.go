@@ -58,7 +58,12 @@ var (
 // unbounded concurrent outbound requests, not a throughput tuning knob.
 const maxConcurrentProbes = 8
 
-const heartbeatTimeout = 15 * time.Second
+// Generous on purpose: a real user alt-tabbing away to read instructions
+// backgrounds the tab, and Chrome throttles a backgrounded page's
+// setInterval (the heartbeat's own mechanism) -- a tight timeout here
+// self-terminates the backend out from under completely normal use, not
+// just a genuinely abandoned tab.
+const heartbeatTimeout = 120 * time.Second
 
 func main() {
 	tokenBytes := make([]byte, 16)
@@ -140,6 +145,11 @@ func serveIndex(w http.ResponseWriter, r *http.Request) {
 	injected := fmt.Sprintf(`<script>window.__SESSION_TOKEN__=%q;</script></head>`, sessionToken)
 	html := strings.Replace(string(data), "</head>", injected, 1)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Every process restart mints a fresh sessionToken embedded directly in
+	// this response -- a cached copy of this exact page would carry a now-
+	// wrong token, failing every /api/ call (including the heartbeat) with
+	// 401 silently (the frontend's heartbeat call swallows its own errors).
+	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write([]byte(html))
 }
 

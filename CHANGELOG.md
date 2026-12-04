@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-04 eleventh pass — real defect found during hands-on testing: backend self-terminating under normal use)
+
+- **Real defect found and fixed**: hands-on testing hit "nothing happens"
+  when importing a file -- the portable backend process had already self-
+  terminated. Its own log showed `no heartbeat for ~17s, shutting down`,
+  consistently, at almost exactly the same elapsed time across repeated
+  launches -- too consistent to be "the user walked away," and consistent
+  instead with the heartbeat never succeeding at all. Root cause: the
+  watchdog's 15-second timeout (`main.go`) is tighter than normal human-
+  paced use tolerates -- switching focus away from the browser tab (e.g.
+  to read instructions elsewhere) backgrounds it, and Chrome throttles a
+  backgrounded page's `setInterval` (the heartbeat's own mechanism),
+  starving the watchdog under completely ordinary use, not just a
+  genuinely abandoned tab.
+- **Fix**: `heartbeatTimeout` raised from 15s to 120s (`main.go`) -- still
+  eventually cleans up a truly abandoned process, now tolerant of normal
+  backgrounding. Live-verified directly: started the backend with zero
+  browser connection at all (so zero heartbeats ever sent, the worst
+  case), confirmed it was still running after 20s (previously
+  self-terminated by ~17s in this exact scenario).
+- **Also fixed, a second plausible contributing cause**: `serveIndex` now
+  sends `Cache-Control: no-store`. Every process restart mints a fresh
+  per-launch session token embedded directly in the served page; without
+  this header, a cached copy of an old response would carry a now-wrong
+  token, failing every `/api/` call including the heartbeat with a silent
+  401 (the frontend's heartbeat call already swallows its own errors by
+  design, so this would look identical to "nothing happening").
+- **Also hardened**: `handleImportFile()` (`portable-ui/app.js`) previously
+  let a failed backend call during import (e.g. the backend already gone)
+  fail as a silent, uncaught promise rejection -- the page would look like
+  it simply ignored the file selection, with no indication anything went
+  wrong. Now caught and surfaced in the existing `#importSummary` text
+  with a plain-language explanation and the obvious next step (relaunch
+  and retry in the new tab).
+- Regression: Go test suite clean (fresh run, not cached); JS unit suite
+  48/48; re-ran both the selection-and-action workflow suite (34/34) and
+  the hierarchy-preservation suite (23/23) against the rebuilt exe --
+  unaffected, as expected (no selection/export/hierarchy logic touched).
+- Rebuilt the portable release exe. New SHA-256
+  `A673FF69C7BEA8CA8B42A4F2CC89CA8A724A49A2D0A2921EEAD23124EBDC1777`,
+  7,641,088 bytes.
+
 ## Unreleased (continued, 2026-12-04 tenth pass — selection-and-action workflow, replacing the exclusion/approval model)
 
 - **Changed the fundamental meaning of the results-table checkbox**: it was

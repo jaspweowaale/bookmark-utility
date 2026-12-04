@@ -286,8 +286,21 @@ async function handleImportFile(file) {
   originalImportedTree = items;
   workingTree = items.slice();
   bookmarkEntries = workingTree.filter((it) => !it.isFolder && it.url);
-  resultsByUrl = await storage.getResultsByUrl();
-  manualVerificationByUrl = await storage.getManualVerificationByUrl();
+  // A failure here (most likely: this tab's local backend process is no
+  // longer running -- see the heartbeat watchdog in main.go) must still be
+  // visible to the user instead of leaving the page looking like nothing
+  // happened at all.
+  try {
+    resultsByUrl = await storage.getResultsByUrl();
+    manualVerificationByUrl = await storage.getManualVerificationByUrl();
+  } catch (err) {
+    el('importSummary').textContent =
+      `Could not reach the local backend (${err.message}). ` +
+      `It may have shut itself down (its watchdog exits the process if its ` +
+      `browser tab goes quiet for too long) -- relaunch Bookmark Utility and ` +
+      `retry the import in the new tab it opens.`;
+    return;
+  }
   // A fresh import means a fresh set of entries/ids — stale in-memory
   // selection/undo state from a previous file would be meaningless here.
   selectedIds = new Set();
