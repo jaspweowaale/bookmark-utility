@@ -1,5 +1,53 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-04 sixth pass — portable cleaning workflow implemented)
+
+- **Implemented the approved portable cleaning workflow** from
+  `PORTABLE_CLEANING_WORKFLOW_ASSESSMENT_20261204.md`, closing the
+  duplicate-keep-picker parity gap against the extension and the original
+  spec. Portable-utility-only change (`portable-ui/app.js`, `index.html`,
+  `style.css`); no shared-engine or extension file touched.
+- New per-group duplicate keep-picker (ported from the extension's
+  Duplicates tab), keyed by row id rather than URL so two identical-URL
+  rows can be decided independently — the entire point of picking "which
+  copy to keep." Includes a "Keep all copies (no exclusion)" option.
+- New per-row "Exclude" checkbox (advanced-only), reversible, authoritative
+  over both the bulk dead-link checkbox and the duplicate picker in either
+  direction.
+- New always-visible inline exclusion review (`#exclusionReview`) — a
+  headline count in both modes, an itemized reason list advanced-only.
+- New explicit-approval gate: "Export Cleaned" buttons stay disabled until
+  an "I have reviewed..." checkbox is ticked, and any further exclusion
+  change automatically re-disables them.
+- Renamed/clarified: the original "Export as HTML/JSON" buttons are now
+  explicitly "Export All as HTML/JSON" and always export every entry
+  unconditionally (new `exportAllEntries()`, `bookmarks-export.*`
+  filenames); "Export Cleaned as HTML/JSON" (new, `bookmarks-cleaned.*`)
+  applies the exclusion-set decision instead of the old two-checkbox
+  ad hoc filter from the previous pass.
+- Reused `isExcludedAsBroken()` (this session's earlier export-correctness
+  fix) unchanged inside the new `isExcluded()` — manual verification
+  overrides continue to take precedence, now inside the richer workflow.
+- Live-verified end-to-end with the rebuilt exe and real downloaded files:
+  duplicate pick/Apply, bulk-dead marking, a conflicting-reasons case
+  (manual keep overriding a bulk-dead mark), the approval gate, undo
+  (reverting to "keep all copies"), and Export All's independence from any
+  active exclusion. Full detail: `FUNCTIONAL_VERIFICATION_MATRIX.md`'s new
+  "Portable cleaning workflow" section.
+- Regression: Go test suite fresh run clean (unaffected), JS unit suite
+  41/41 (unaffected). Rebuilt exe — new SHA-256
+  `E643BD73C908FC5BA76F95372A3275FF078FF35B7A43D8266626A9E3B6FC8795`,
+  7,622,656 bytes.
+- Data-integrity/security review: no new findings — all new state is
+  in-memory only, no new persistent store, no `innerHTML`, no new network
+  path, approval enforced at both UI and function level.
+- Two sanitized screenshots (Advanced mode results table + duplicate
+  picker/export section) retained at `N:\chromium-bookmark-manager\screenshots\`
+  for management design review (new `.gitignore` entry, not committed).
+  Screenshot capture became intermittently unreliable partway through this
+  session (environment/CDP issue, not a product defect) — remaining
+  behavior verified via DOM queries and real downloaded file content.
+
 ## Unreleased (continued, 2026-12-04 fifth pass — manual-verification export defect fixed, both products)
 
 - **Fixed the manual-verification export defect identified in

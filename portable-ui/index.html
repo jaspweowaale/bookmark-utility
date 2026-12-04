@@ -42,6 +42,7 @@
           <th class="advanced-only">HTTP</th><th class="advanced-only">Method</th>
           <th class="advanced-only">Time (ms)</th><th>Dup?</th>
           <th class="advanced-only">Manual</th><th class="advanced-only">Retest</th>
+          <th class="advanced-only">Exclude</th>
         </tr>
       </thead>
       <tbody id="resultsBody"></tbody>
@@ -51,21 +52,34 @@
   <section id="step-duplicates" class="advanced-only" hidden>
     <h2>Duplicates</h2>
     <p>Duplicate URLs may exist intentionally in different folders — nothing here is removed
-       automatically. Excluding duplicates on export keeps the first occurrence of each URL.</p>
+       automatically or changes your imported entries. Pick which copy to keep per group, or
+       keep all copies; your choice only affects what "Export Cleaned" below leaves out.</p>
     <div id="duplicatesList"></div>
   </section>
 
   <section id="step-export" hidden>
     <h2>3. Export</h2>
     <p>Exports a <strong>new, separate file</strong> — your original imported file is never
-       overwritten. Importing the cleaned file into your browser may create duplicate
+       overwritten. Importing an exported file into your browser may create duplicate
        bookmarks rather than replacing your existing collection; check your browser's
        import options.</p>
-    <label><input type="checkbox" id="exportExcludeBroken"> Exclude confirmed-dead links</label>
-    <label><input type="checkbox" id="exportExcludeDuplicates"> Exclude duplicates (keep first)</label>
+
+    <div id="exclusionReview"></div>
+
+    <div class="advanced-only">
+      <label><input type="checkbox" id="exportExcludeBroken"> Mark all confirmed-dead links for exclusion</label>
+      <p class="scan-defaults-note">Duplicates are marked individually per group above, not here —
+         pick a keeper (or "keep all copies") for each group you want to review.</p>
+      <label><input type="checkbox" id="approveExclusions"> I have reviewed the exclusions above and approve them</label>
+      <div>
+        <button id="btnExportCleanedHtml" disabled>Export Cleaned as HTML</button>
+        <button id="btnExportCleanedJson" disabled>Export Cleaned as JSON</button>
+      </div>
+    </div>
+
     <div>
-      <button id="btnExportHtml">Export as HTML</button>
-      <button id="btnExportJson">Export as JSON</button>
+      <button id="btnExportHtml">Export All as HTML</button>
+      <button id="btnExportJson">Export All as JSON</button>
     </div>
   </section>
 </main>

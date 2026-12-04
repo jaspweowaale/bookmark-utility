@@ -17,3 +17,7 @@ Thumbs.db
 /bookmark-utility-data/
 /go.sum
 
+# Review-only screenshots (sanitized test-session captures for management
+# design review) — not source, not committed; retained on disk only.
+/screenshots/
+

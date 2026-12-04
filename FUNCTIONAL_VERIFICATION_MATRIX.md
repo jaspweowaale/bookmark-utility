@@ -166,6 +166,104 @@ no second entry at all, not even a blocked one). Round 1 proved the full
 real-click → real-file path end-to-end; rounds 2/3 repeated that same full
 path in fresh profiles rather than working around it.
 
+## Portable cleaning workflow — implemented 2026-12-04 (Task 6), approved design from the Part B assessment
+
+**Portable utility only** (the extension already had the equivalent duplicate
+picker; this closed the parity gap identified in
+`PORTABLE_CLEANING_WORKFLOW_ASSESSMENT_20261204.md`). All new state is
+in-memory JS only (`exclusionOverrideById: Map<id,'exclude'|'keep'>`,
+`dupExcludeIds: Set<id>`, `exclusionsApproved: boolean`), reset on every
+fresh import, never persisted via `storage.js` — no new store, no new
+dependency, no modal.
+
+- **Per-group duplicate keep-picker, with "keep all copies."** Ported from
+  the browser extension's Duplicates tab (same radio-per-entry pattern,
+  same shared `duplicateGroups` data from `src/duplicates.js`). Critically
+  keyed by **`entry.id`**, not URL — two duplicate rows share a URL by
+  definition, so keying by URL would make "keep this one, exclude that one"
+  structurally impossible (both rows would always agree). Verified live:
+  picking "Keep — Folder A / Dup 1" correctly excluded only the sibling row
+  (Dup 2), leaving Dup 1 unaffected despite identical URL.
+- **Reversible, in-memory individual exclusions.** Per-row "Exclude"
+  checkbox (new, advanced-only column) sets an explicit per-id override
+  that wins over both the bulk "exclude confirmed-dead" checkbox and the
+  duplicate picker, in either direction. Toggling it again reverses it.
+- **Advanced-only individual selection controls** — the per-row checkbox
+  column and the duplicate-picker radios are both `advanced-only`; Simple
+  mode exposes neither.
+- **Inline pre-export review available in both modes.** `#exclusionReview`
+  renders a headline count unconditionally; the itemized per-entry list
+  (with reasons) is `advanced-only`. Verified: Simple mode shows the exact
+  headline text while the detail `<ul>` computes to `display: none`.
+- **Accurate, non-overlapping exclusion counts.** A single boolean
+  predicate (`isExcluded()`) per entry drives both the review count and the
+  actual export filter — structurally impossible to double-count, since an
+  entry is either excluded or it isn't, regardless of how many of the three
+  inputs (manual override, bulk-dead, duplicate-pick) agree.
+- **Explicit user approval before cleaned export.** "Export Cleaned"
+  buttons start disabled; enabling requires checking "I have reviewed the
+  exclusions above and approve them," and **any** subsequent exclusion
+  change (bulk checkbox, duplicate-picker Apply, per-row toggle) resets the
+  checkbox and re-disables the buttons. Enforced at both the UI (disabled
+  attribute) and function level (`exportCleaned()` no-ops if not approved).
+- **Export All remains unaffected.** New `exportAllEntries()` always
+  serializes every imported entry unconditionally — verified live with an
+  active exclusion in effect (bulk "exclude confirmed-dead" checked, one
+  entry marked) and the downloaded `bookmarks-export.json` still containing
+  all 4 entries.
+- **Preserved**: original file (never written to, same as before), folder
+  hierarchy/path and sibling order (unchanged `generateNetscapeHtml`/
+  `generateJsonBackup`), `testResult` metadata, and manual verification
+  overrides (`isExcludedAsBroken()` from the 2026-12-04 export-correctness
+  fix reused unchanged inside `isExcluded()` — a manual "OK" still protects
+  a GET-confirmed-dead entry from the bulk-dead exclusion).
+
+**Live-verified end-to-end**, real disposable Chrome + the real rebuilt
+exe, real downloaded files read from disk:
+- Duplicate pick → Apply → review correctly showed exactly the non-kept
+  sibling excluded, reason "duplicate, not kept".
+- Bulk "exclude confirmed-dead" checked → review correctly added the
+  GET-confirmed-dead entry, reason "confirmed dead"; count became 2,
+  non-overlapping (distinct entries, not summed categories).
+- **Conflicting exclusion reasons**: manually unchecking the dead entry's
+  per-row box (forcing "keep") correctly removed it from the review and
+  from the eventual export, *despite* the bulk checkbox still being
+  checked — manual override proven authoritative over a bulk rule.
+- Approval gate: Cleaned buttons disabled before checking "approve",
+  enabled after; exported `bookmarks-cleaned.json` contained exactly the
+  3 non-excluded entries with correct path/testResult metadata.
+- **Undo**: re-selecting "Keep all copies (no exclusion)" for the
+  duplicate group correctly removed that group's exclusion (review
+  returned to "No entries... would match Export All") and correctly
+  auto-invalidated the prior approval.
+- **Export All independence**: verified in a separate pass with an active
+  exclusion in effect — downloaded file contained all entries regardless.
+- Regression: Go test suite fresh run `ok bookmarkutility 1.558s`
+  (unaffected, no `.go` file touched); JS unit suite 41/41 (unaffected, no
+  `src/*.js` file touched this session).
+- Rebuilt release exe — new SHA-256
+  `E643BD73C908FC5BA76F95372A3275FF078FF35B7A43D8266626A9E3B6FC8795`,
+  7,622,656 bytes.
+
+**Data-integrity/security review**: no new findings. All new logic is
+local, synchronous compute against already-loaded in-memory data — no new
+`apiCall()`/network path, no new persistent store, no `innerHTML` anywhere
+(titles/URLs from the imported file render via `textContent`/
+`createTextNode` exactly as before), no change to the shared
+escaping/generation functions. The approval gate is enforced at both the
+UI and function level, not just a disabled attribute.
+
+**Environment note, not a product defect**: screenshot capture (CDP
+`Page.captureScreenshot`) became intermittently unreliable partway through
+this session's verification pass, independent of which page or profile was
+targeted (even `about:blank` failed) — resolved by relaunching a clean
+disposable profile each time rather than diagnosing further. Two screenshots
+were successfully captured early in the pass (Advanced mode results table +
+duplicate picker/export section) and are retained at
+`N:\chromium-bookmark-manager\screenshots\` (gitignored, not committed) for
+management design review; all other behavior was verified via direct DOM
+queries and real downloaded file content instead.
+
 ## Security — delta review, 2026-12-04 (Stop-Scan addition, since commit b13559e)
 
 Reviewed the full diff (`dashboard/dashboard.html`, `dashboard/dashboard.js`)

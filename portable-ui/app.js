@@ -61,6 +61,80 @@ let simpleDeadOnlyFilter = false;
 let scanStopRequested = false;
 let scanActive = false;
 
+// --- Cleaning workflow state, all in-memory only, never persisted via
+// storage.js, reset on every fresh import. Keyed by entry.id (the synthetic
+// per-row id assigned at import time), NOT by url — deliberately, since two
+// duplicate rows share the same url by definition, and the whole point of
+// the duplicate keep-picker is to keep one specific row while excluding the
+// other(s) that point at the identical address. Keying by url instead would
+// make that structurally impossible (both rows would always agree).
+//   - exclusionOverrideById: an explicit per-row user decision
+//     ('exclude' | 'keep'), set only by the per-row checkbox. This is
+//     authoritative and wins over everything below, in either direction —
+//     "explicit keep/exclude decisions remain authoritative".
+//   - dupExcludeIds: row ids marked non-kept by the per-group duplicate
+//     picker. Never touches rows outside the group it was applied to, and
+//     choosing "keep all copies" for a group simply removes that group's
+//     ids from this set again (the undo path).
+// The "exclude confirmed-dead" checkbox needs no stored set at all — it's
+// evaluated live via the existing isExcludedAsBroken() (shared engine,
+// already respects manual verification, itself url-keyed since a test
+// result is inherently about the url, not any one row) each time
+// isExcluded() runs.
+let exclusionOverrideById = new Map();
+let dupExcludeIds = new Set();
+let exclusionsApproved = false;
+
+function isExcluded(entry) {
+  const override = exclusionOverrideById.get(entry.id);
+  if (override === 'keep') return false;
+  if (override === 'exclude') return true;
+  if (el('exportExcludeBroken').checked && linktest.isExcludedAsBroken(resultsByUrl[entry.url], manualVerificationByUrl[entry.url])) return true;
+  // Duplicate exclusion is decided entirely per-group by the duplicate
+  // keep-picker above (dupExcludeIds) — no separate blanket toggle, so
+  // there is exactly one place that decides it, matching the original
+  // spec's "user manually picks which copy to keep, per group".
+  if (dupExcludeIds.has(entry.id)) return true;
+  return false;
+}
+
+// Any change to what would be excluded invalidates a prior approval, so
+// "Export Cleaned" always reflects an explicit, fresh decision rather than
+// a stale checkbox ticked before the exclusions changed underneath it.
+function invalidateApproval() {
+  exclusionsApproved = false;
+  el('approveExclusions').checked = false;
+  el('btnExportCleanedHtml').disabled = true;
+  el('btnExportCleanedJson').disabled = true;
+}
+
+function renderExclusionReview() {
+  const container = el('exclusionReview');
+  const excluded = bookmarkEntries.filter((e) => isExcluded(e));
+  container.textContent = '';
+  const headline = document.createElement('p');
+  headline.textContent = excluded.length === 0
+    ? 'No entries are currently marked for exclusion — Export Cleaned would match Export All.'
+    : `${excluded.length} entr${excluded.length === 1 ? 'y is' : 'ies are'} currently marked for exclusion from the cleaned export.`;
+  container.appendChild(headline);
+  if (excluded.length === 0) return;
+  const ul = document.createElement('ul');
+  ul.className = 'advanced-only';
+  for (const e of excluded) {
+    const li = document.createElement('li');
+    const reasons = [];
+    if (exclusionOverrideById.get(e.id) === 'exclude') {
+      reasons.push('manually excluded');
+    } else {
+      if (dupExcludeIds.has(e.id)) reasons.push('duplicate, not kept');
+      if (el('exportExcludeBroken').checked && linktest.isExcludedAsBroken(resultsByUrl[e.url], manualVerificationByUrl[e.url])) reasons.push('confirmed dead');
+    }
+    li.textContent = `${e.title} (${e.url}) — ${reasons.join(', ')}`;
+    ul.appendChild(li);
+  }
+  container.appendChild(ul);
+}
+
 function applyMode() {
   document.body.dataset.mode = uiMode;
   el('modeToggle').textContent = uiMode === 'simple' ? 'Switch to Advanced Mode' : 'Switch to Simple Mode';
@@ -81,24 +155,80 @@ function recomputeDuplicates() {
   for (const g of duplicateGroups) duplicateCountByUrl.set(g.url, g.entries.length);
 }
 
+// Per-group keep-picker, ported from the browser extension's Duplicates tab
+// (dashboard.js) — same radio-per-entry pattern, same shared duplicateGroups
+// shape from src/duplicates.js. The extension's version removes the
+// non-kept copies from the live chrome.bookmarks tree directly; there is no
+// live store here, so "Apply" only ever populates dupExcludeIds (what the
+// cleaned export would leave out), never mutates bookmarkEntries itself.
 function renderDuplicates() {
   const container = el('duplicatesList');
   if (!container) return;
   container.textContent = '';
-  for (const group of duplicateGroups) {
+  duplicateGroups.forEach((group, groupIndex) => {
     const div = document.createElement('div');
+    div.className = 'group';
     const h3 = document.createElement('h3');
     h3.textContent = group.url;
     div.appendChild(h3);
+
     const ul = document.createElement('ul');
+    const radioName = `dupgroup-${groupIndex}`;
+    const currentlyExcluded = new Set(group.entries.filter((e) => dupExcludeIds.has(e.id)).map((e) => e.id));
+
+    const liAll = document.createElement('li');
+    const radioAll = document.createElement('input');
+    radioAll.type = 'radio';
+    radioAll.name = radioName;
+    radioAll.value = '__keep_all__';
+    radioAll.checked = currentlyExcluded.size === 0;
+    liAll.appendChild(radioAll);
+    liAll.appendChild(document.createTextNode(' Keep all copies (no exclusion)'));
+    ul.appendChild(liAll);
+
     for (const entry of group.entries) {
       const li = document.createElement('li');
-      li.textContent = `${entry.path && entry.path.length ? entry.path.join(' / ') + ' / ' : ''}${entry.title}`;
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = radioName;
+      radio.value = entry.id;
+      // Reflects a prior Apply for this exact group: checked iff this is
+      // the one entry NOT currently in dupExcludeIds while its siblings are.
+      radio.checked = currentlyExcluded.size === group.entries.length - 1 && !currentlyExcluded.has(entry.id);
+      li.appendChild(radio);
+      const label = document.createElement('span');
+      const pathStr = entry.path && entry.path.length ? entry.path.join(' / ') + ' / ' : '';
+      label.textContent = ` Keep — ${pathStr}${entry.title}`;
+      li.appendChild(label);
       ul.appendChild(li);
     }
     div.appendChild(ul);
+
+    const btn = document.createElement('button');
+    btn.textContent = 'Apply';
+    btn.addEventListener('click', () => {
+      const checked = ul.querySelector('input[type="radio"]:checked');
+      if (!checked) {
+        el('progress').textContent = 'Pick an option first.';
+        return;
+      }
+      // Always reset this group's dup-exclusion state before reapplying —
+      // this is the undo path for "I changed my mind, keep all copies".
+      for (const e of group.entries) dupExcludeIds.delete(e.id);
+      if (checked.value !== '__keep_all__') {
+        const keepId = checked.value;
+        for (const e of group.entries) {
+          if (e.id !== keepId) dupExcludeIds.add(e.id);
+        }
+      }
+      invalidateApproval();
+      renderExclusionReview();
+      renderResultsTable();
+    });
+    div.appendChild(btn);
+
     container.appendChild(div);
-  }
+  });
 }
 
 async function handleImportFile(file) {
@@ -113,6 +243,10 @@ async function handleImportFile(file) {
   bookmarkEntries = items.filter((it) => it.url).map((it, i) => ({ ...it, id: `local-${i}`, isFolder: false }));
   resultsByUrl = await storage.getResultsByUrl();
   manualVerificationByUrl = await storage.getManualVerificationByUrl();
+  // A fresh import means a fresh set of entries/ids — stale in-memory
+  // exclusion decisions from a previous file would be meaningless here.
+  exclusionOverrideById = new Map();
+  dupExcludeIds = new Set();
   recomputeDuplicates();
   el('importSummary').textContent = `Imported ${bookmarkEntries.length} bookmark(s). Your original file was only read, never modified.`;
   el('step-scan').hidden = false;
@@ -121,6 +255,8 @@ async function handleImportFile(file) {
   renderCounters();
   renderResultsTable();
   renderDuplicates();
+  invalidateApproval();
+  renderExclusionReview();
 }
 
 function renderCounters() {
@@ -229,6 +365,23 @@ function renderResultsTable() {
     tdRetest.appendChild(retestBtn);
     tr.appendChild(tdRetest);
 
+    const tdExclude = document.createElement('td');
+    tdExclude.className = 'advanced-only';
+    const excludeCheckbox = document.createElement('input');
+    excludeCheckbox.type = 'checkbox';
+    excludeCheckbox.checked = isExcluded(entry);
+    excludeCheckbox.addEventListener('change', () => {
+      // An explicit per-row click always wins from here on, in either
+      // direction — reversible by clicking it again, and authoritative
+      // over the bulk "exclude confirmed-dead" checkbox and the duplicate
+      // picker alike (see isExcluded()).
+      exclusionOverrideById.set(entry.id, excludeCheckbox.checked ? 'exclude' : 'keep');
+      invalidateApproval();
+      renderExclusionReview();
+    });
+    tdExclude.appendChild(excludeCheckbox);
+    tr.appendChild(tdExclude);
+
     tbody.appendChild(tr);
   }
 }
@@ -301,19 +454,22 @@ function downloadFile(filename, content, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// Literal, unfiltered export — every imported entry, regardless of any
+// exclusion marked anywhere in the cleaning workflow below. Always a new,
+// separate filename; the imported file itself is never overwritten.
+function exportAllEntries(format) {
+  if (format === 'html') {
+    downloadFile('bookmarks-export.html', importexport.generateNetscapeHtml(bookmarkEntries), 'text/html');
+  } else {
+    downloadFile('bookmarks-export.json', importexport.generateJsonBackup(bookmarkEntries, resultsByUrl), 'application/json');
+  }
+}
+
+// Requires exclusionsApproved — gated by the "I have reviewed..." checkbox,
+// re-required after any exclusion-affecting change (invalidateApproval()).
 function exportCleaned(format) {
-  const excludeBroken = el('exportExcludeBroken').checked;
-  const excludeDuplicates = el('exportExcludeDuplicates').checked;
-  const seenUrls = new Set();
-  const entries = bookmarkEntries.filter((e) => {
-    if (excludeBroken && linktest.isExcludedAsBroken(resultsByUrl[e.url], manualVerificationByUrl[e.url])) return false;
-    if (excludeDuplicates) {
-      if (seenUrls.has(e.url)) return false;
-      seenUrls.add(e.url);
-    }
-    return true;
-  });
-  // Always a new, separate filename — the imported file is never overwritten.
+  if (!exclusionsApproved) return;
+  const entries = bookmarkEntries.filter((e) => !isExcluded(e));
   if (format === 'html') {
     downloadFile('bookmarks-cleaned.html', importexport.generateNetscapeHtml(entries), 'text/html');
   } else {
@@ -351,5 +507,18 @@ el('simpleDeadOnlyFilter').addEventListener('change', (e) => {
   simpleDeadOnlyFilter = e.target.checked;
   renderResultsTable();
 });
-el('btnExportHtml').addEventListener('click', () => exportCleaned('html'));
-el('btnExportJson').addEventListener('click', () => exportCleaned('json'));
+el('btnExportHtml').addEventListener('click', () => exportAllEntries('html'));
+el('btnExportJson').addEventListener('click', () => exportAllEntries('json'));
+
+el('exportExcludeBroken').addEventListener('change', () => {
+  invalidateApproval();
+  renderExclusionReview();
+  renderResultsTable();
+});
+el('approveExclusions').addEventListener('change', (e) => {
+  exclusionsApproved = e.target.checked;
+  el('btnExportCleanedHtml').disabled = !exclusionsApproved;
+  el('btnExportCleanedJson').disabled = !exclusionsApproved;
+});
+el('btnExportCleanedHtml').addEventListener('click', () => exportCleaned('html'));
+el('btnExportCleanedJson').addEventListener('click', () => exportCleaned('json'));
