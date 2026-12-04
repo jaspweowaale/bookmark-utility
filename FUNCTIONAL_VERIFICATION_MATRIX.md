@@ -26,7 +26,7 @@ never treated as equivalent to runtime verification — tracked separately.
 | Duplicate cleanup | **Verified (runtime)** | Real click → modal → confirm → correct duplicate removed, kept bookmark untouched, counters updated correctly. |
 | Backup and recovery | **Verified (runtime)** | Recover button → modal → confirm → `chrome.bookmarks.create` recreated the bookmark with matching title/URL (new internal ID, as documented/expected). |
 | Partial operation failures | **Implemented, not runtime-triggered** | `removeEntries`/`recoverBackup`/`flagSelected`/`unflagSelected` all now isolate per-item failures and report a summary (this session's fix) — code-reviewed sound; not exercised against an actual induced `chrome.bookmarks` failure. |
-| Scan cancellation | **N/A — the extension has no Stop-Scan UI; the shared-engine hang bug is covered by the portable-utility row and unit tests** | Checked directly in `dashboard.js`: `stopRequested` is set only on `window.beforeunload` (tab close/navigation), never via a button — unlike `portable-ui/app.js`'s dedicated Stop Scan control. The underlying `src/linktest.js` fix is in the shared engine (38/38 unit tests cover it for both distribution options); there is no separate extension-side interactive cancellation path to re-verify live. The real-network scan itself (now unblocked, see row above) completed correctly without hanging. |
+| Scan cancellation | **Verified (runtime), new 2026-12-04 — closes the Stop-Scan parity gap** | Added a `#btnStopScan` button (visible in both Simple and Advanced mode, per explicit management decision — the portable utility's equivalent is Advanced-only, a noted but out-of-scope inconsistency, see below) that sets the same `stopRequested` flag `testEntries()` already polled via `shouldStop: () => stopRequested` (previously only ever set by `window.beforeunload`). Wrapped the scan body in `try/finally` so UI state always resets even on an unexpected error. Live-verified end-to-end: started an 8-entry scan against public `httpbin.org/delay/8` URLs, clicked Stop immediately (before any completed) — the 2 genuinely in-flight requests (per-domain concurrency cap) settled and were recorded correctly ("Working"), the other 6 never dispatched and showed "Not checked yet" (clearly distinct from any dead/confirmed status), progress showed "Stopped — 2/8 tested", the Stop button correctly re-hid, and `#btnTestAll` was never left disabled. A follow-up "Test All" click (no reload) correctly picked up only the 6 still-untested entries and completed them normally ("6/6 tested"). `chrome.bookmarks.getChildren()` confirmed, before and after, byte-identical titles/URLs/order for all 14 test bookmarks used — cancellation never touches bookmark content, hierarchy, or order. Full unit suite re-run: 38/38, 0 regressions. Portable-utility Go test suite re-run unaffected (`ok bookmarkutility 1.083s`) since no portable-side file was touched. |
 | Interrupted-scan recovery | **Implemented, not re-verified this session** | No change to this logic this session (verified in an earlier session); unaffected by the pump() fix, which was purely in final-promise settlement, not per-item persistence. |
 | Storage persistence | **Verified (runtime)** | IndexedDB-backed, confirmed via unit tests and the real duplicate/flag/remove tests above (all round-tripped through real storage). |
 | Auto-remove safety | **Verified (runtime)** | Defaults OFF; resets to OFF synchronously on entering Simple mode (code-level guarantee, traced this session); guard sits at the actual mutation point (`removeEntries`), not just UI visibility. |
@@ -66,6 +66,7 @@ never treated as equivalent to runtime verification — tracked separately.
 
 - The portable utility has no live bookmark store to flag/remove/backup/recover against — it works on an imported snapshot and exports a cleaned copy. This is the approved design (section 7 of an earlier instruction), not a missing feature.
 - The portable utility's live-network testing is **not blocked** the way the extension's is, because Go's networking never needs a browser permission grant — this is the core reason the hybrid architecture was built.
+- **Noted inconsistency, not fixed (out of scope for the 2026-12-04 Stop-Scan task):** `portable-ui/index.html`'s `#btnStopScan` is marked `advanced-only` (hidden in Simple mode); the extension's new `#btnStopScan` is deliberately visible in both modes, per explicit instruction for that task. Left as-is since changing the portable utility's behavior would have been unrelated refactoring beyond what was asked.
 
 ## Cross-browser compatibility — Edge, 2026-12-03
 
@@ -117,6 +118,21 @@ plus research into whether an extension's optional host permission even
 exposes the Location header for a cross-origin manual redirect) — a
 materially larger change than warranted here, consistent with the original
 assessment. **Not fixed, not recommended as a release blocker.**
+
+## Security — delta review, 2026-12-04 (Stop-Scan addition, since commit b13559e)
+
+Reviewed the full diff (`dashboard/dashboard.html`, `dashboard/dashboard.js`)
+via `git diff`. **No new findings.** The new button is static markup
+(`textContent` only, no `innerHTML`); its click handler sets the same
+pre-existing `stopRequested` flag `testEntries()` already polled, introducing
+no new state, API surface, permission, or network path. The `try/finally`
+wrap is pure control-flow hardening (guarantees UI-state reset even on an
+unexpected throw) and changes no network or storage behavior. Cancellation
+is "settle, not abort" — no `AbortController`/signal was added, so in-flight
+`fetch()` calls complete exactly as before; nothing here touches
+`isExcludedHost`, `probeCheckRedirect`, `credentials: 'omit'`, or any
+mutation-guarded function (`flagSelected`/`removeEntries`/`recoverBackup`
+are untouched by this change).
 
 ## Known limitations surfaced this session, corrected or flagged
 

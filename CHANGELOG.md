@@ -1,5 +1,42 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-04 second pass — extension Stop Scan, closing the cancellation parity gap)
+
+- **Added a Stop Scan control to the browser extension**, closing the one
+  functional gap identified after the permission-grant session: the
+  extension had no way to cancel an in-progress scan (only the portable
+  utility did). Reused the existing shared-engine cancellation mechanism
+  unchanged — `#btnStopScan`'s click handler sets the same `stopRequested`
+  flag `testEntries()` already polled via `runLinkTests({ shouldStop })`
+  (previously only ever set by `window.beforeunload`). No second scanning
+  engine, no new architecture: `src/linktest.js` was not touched.
+- Per explicit instruction, the button is visible in **both** Simple and
+  Advanced mode (the portable utility's equivalent is Advanced-only — a
+  noted, intentionally unresolved inconsistency, see
+  `FUNCTIONAL_VERIFICATION_MATRIX.md`).
+- Wrapped the scan body in `try/finally` so `testRunActive`/the Stop
+  button/the live-testing banner always reset even on an unexpected error
+  — matching the hardening already present in `portable-ui/app.js`.
+- Added a distinct "Stopped — X/Y tested" status message (vs. plain
+  "X/Y tested" for a normal completion), satisfying the requirement for a
+  clear stopped-scan status beyond what the portable utility itself shows.
+- **Live-verified end-to-end** (real disposable branded-Chrome profile, real
+  `chrome.bookmarks`, real public `httpbin.org`/`example.com` network
+  calls, actual rendered screenshots — not just programmatic clicks, per
+  this session's explicit instruction after the prior modal-CSS defect):
+  normal full completion; cancellation with 2 genuinely in-flight requests
+  (settled correctly, recorded as real results) and 6 genuinely
+  never-dispatched requests (stayed "Not checked yet", clearly distinct
+  from any dead/confirmed status); all 8 prior completed results across two
+  scan rounds retained unchanged; a subsequent "Test All" click (no reload)
+  correctly picked up only the remaining untested entries and completed
+  normally; `chrome.bookmarks.getChildren()` confirmed byte-identical
+  titles/URLs/order before and after, across all 14 test bookmarks used.
+- Regression: full JS unit suite re-run, **38/38, 0 regressions**; Go
+  portable-backend test suite re-run, **`ok bookmarkutility 1.083s`**
+  (unaffected — no portable-side file was touched). Security delta review:
+  no new findings (see `FUNCTIONAL_VERIFICATION_MATRIX.md`).
+
 ## Unreleased (continued, 2026-12-04 — permission grant completed; real defect found and fixed)
 
 - **Completed the last remaining human-only verification item**: one-time

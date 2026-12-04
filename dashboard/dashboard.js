@@ -438,27 +438,38 @@ async function testEntries(entries, { forceRetest = false } = {}) {
   testRunActive = true;
   stopRequested = false;
   el('liveNotice').hidden = false;
+  el('btnStopScan').hidden = false;
   let done = 0;
   const total = toTest.length;
   updateProgress(done, total);
 
-  await linktest.runLinkTests(
-    toTest.map((url) => ({ url })),
-    {
-      onResult: (entry, result) => {
-        resultsByUrl[entry.url] = result;
-        storage.results.put(result);
-        done++;
-        updateProgress(done, total);
-        updateRowDisplay(entry.url);
-        maybeAutoRemove(entry.url, result);
-      },
-      shouldStop: () => stopRequested,
+  try {
+    await linktest.runLinkTests(
+      toTest.map((url) => ({ url })),
+      {
+        onResult: (entry, result) => {
+          resultsByUrl[entry.url] = result;
+          storage.results.put(result);
+          done++;
+          updateProgress(done, total);
+          updateRowDisplay(entry.url);
+          maybeAutoRemove(entry.url, result);
+        },
+        shouldStop: () => stopRequested,
+      }
+    );
+  } finally {
+    // Read before resetting below, so the stopped-vs-completed distinction
+    // in the status text reflects what actually happened during this run.
+    const wasStopped = stopRequested;
+    testRunActive = false;
+    stopRequested = false;
+    el('liveNotice').hidden = true;
+    el('btnStopScan').hidden = true;
+    if (wasStopped) {
+      el('progress').textContent = `Stopped — ${done}/${total} tested`;
     }
-  );
-
-  testRunActive = false;
-  el('liveNotice').hidden = true;
+  }
 }
 
 async function maybeAutoRemove(url, result) {
@@ -812,6 +823,9 @@ function wireEvents() {
   });
 
   el('btnTestAll').addEventListener('click', () => testEntries(bookmarkEntries));
+  el('btnStopScan').addEventListener('click', () => {
+    stopRequested = true;
+  });
   el('btnTestFolder').addEventListener('click', async () => {
     if (!selectedFolderPath) {
       await showAlert('Select a folder in the tree first.');
