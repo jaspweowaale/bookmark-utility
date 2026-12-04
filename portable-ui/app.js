@@ -388,13 +388,55 @@ function getFilteredEntries() {
   });
 }
 
+// Header "select/deselect all visible" checkbox reflects only the
+// currently-filtered rows -- never touches a hidden row's selection, and
+// its own checked/indeterminate state always matches what's actually
+// visible right now (not some stale prior click).
+function updateSelectAllVisibleState(visibleEntries) {
+  const box = el('selectAllVisible');
+  if (visibleEntries.length === 0) {
+    box.checked = false;
+    box.indeterminate = false;
+    return;
+  }
+  const excludedCount = visibleEntries.filter((e) => isExcluded(e)).length;
+  box.checked = excludedCount === visibleEntries.length;
+  box.indeterminate = excludedCount > 0 && excludedCount < visibleEntries.length;
+}
+
 function renderResultsTable() {
   const tbody = el('resultsBody');
   tbody.textContent = '';
-  for (const entry of getFilteredEntries()) {
+  const visibleEntries = getFilteredEntries();
+  updateSelectAllVisibleState(visibleEntries);
+  for (const entry of visibleEntries) {
     const result = resultsByUrl[entry.url] || null;
     const dupCount = duplicateCountByUrl.get(entry.url) || 1;
     const tr = document.createElement('tr');
+    tr.className = isExcluded(entry) ? 'row-excluded' : '';
+
+    // First column, both modes: the single exclusion checkbox -- same
+    // exclusionOverrideById map and isExcluded() precedence Advanced Mode's
+    // per-row control always used, just relocated and no longer
+    // advanced-only, so there is exactly one selection mechanism, not two.
+    const tdExclude = document.createElement('td');
+    tdExclude.className = 'col-exclude';
+    const excludeCheckbox = document.createElement('input');
+    excludeCheckbox.type = 'checkbox';
+    excludeCheckbox.checked = isExcluded(entry);
+    excludeCheckbox.title = 'Exclude this bookmark from the cleaned export';
+    excludeCheckbox.addEventListener('change', () => {
+      // An explicit click always wins from here on, in either direction --
+      // reversible by clicking it again, and authoritative over the bulk
+      // "exclude confirmed-dead" checkbox and the duplicate picker alike
+      // (see isExcluded()).
+      exclusionOverrideById.set(entry.id, excludeCheckbox.checked ? 'exclude' : 'keep');
+      invalidateApproval();
+      renderExclusionReview();
+      renderResultsTable();
+    });
+    tdExclude.appendChild(excludeCheckbox);
+    tr.appendChild(tdExclude);
 
     const tdTitle = document.createElement('td');
     tdTitle.className = 'title';
@@ -483,23 +525,6 @@ function renderResultsTable() {
     retestBtn.addEventListener('click', () => runScan([entry], { forceRetest: true }));
     tdRetest.appendChild(retestBtn);
     tr.appendChild(tdRetest);
-
-    const tdExclude = document.createElement('td');
-    tdExclude.className = 'advanced-only';
-    const excludeCheckbox = document.createElement('input');
-    excludeCheckbox.type = 'checkbox';
-    excludeCheckbox.checked = isExcluded(entry);
-    excludeCheckbox.addEventListener('change', () => {
-      // An explicit per-row click always wins from here on, in either
-      // direction — reversible by clicking it again, and authoritative
-      // over the bulk "exclude confirmed-dead" checkbox and the duplicate
-      // picker alike (see isExcluded()).
-      exclusionOverrideById.set(entry.id, excludeCheckbox.checked ? 'exclude' : 'keep');
-      invalidateApproval();
-      renderExclusionReview();
-    });
-    tdExclude.appendChild(excludeCheckbox);
-    tr.appendChild(tdExclude);
 
     tbody.appendChild(tr);
   }
@@ -630,6 +655,34 @@ el('btnRetestFailed').addEventListener('click', () => {
   });
   runScan(entries, { forceRetest: true });
 });
+// "Select/deselect all visible": an explicit per-row decision for every
+// currently-visible (filtered) bookmark -- exclude when checking, force-keep
+// when unchecking (not merely removing any existing override), so the
+// header checkbox's own state always matches what every visible row's
+// checkbox shows immediately afterward. Never touches a bookmark hidden by
+// the active filter.
+el('selectAllVisible').addEventListener('change', (e) => {
+  const checked = e.target.checked;
+  for (const entry of getFilteredEntries()) {
+    exclusionOverrideById.set(entry.id, checked ? 'exclude' : 'keep');
+  }
+  invalidateApproval();
+  renderExclusionReview();
+  renderResultsTable();
+});
+
+// "Clear Selections": a full reset of every explicit per-row decision,
+// visible or not -- distinct from "deselect all visible" above, which
+// forces every visible row to an explicit "keep" rather than removing the
+// decision entirely. This reverts every bookmark to whatever the automatic
+// bulk rules (dead-link/duplicate) alone would decide.
+el('btnClearSelections').addEventListener('click', () => {
+  exclusionOverrideById = new Map();
+  invalidateApproval();
+  renderExclusionReview();
+  renderResultsTable();
+});
+
 el('simpleDeadOnlyFilter').addEventListener('change', (e) => {
   simpleDeadOnlyFilter = e.target.checked;
   renderResultsTable();

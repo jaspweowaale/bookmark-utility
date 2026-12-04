@@ -37,6 +37,9 @@ h3 { font-size: 12px; margin: 0 0 6px; }
 .scan-filters { display: flex; gap: 18px; margin-bottom: 8px; font-size: 12px; }
 .progress { font-size: 12px; color: #444; margin-left: 4px; }
 
+.selection-controls { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+.selection-note { color: #555; font-size: 12px; margin: 4px 0 0; flex: 1; }
+
 /* Deliberately NOT table-layout:fixed: Simple Mode shows 5 columns, Advanced
    Mode shows 11 (6 more) -- any fixed percentage split sized for one count
    cramps the other. Auto layout lets each mode size columns from its own
@@ -45,7 +48,13 @@ h3 { font-size: 12px; margin: 0 0 6px; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
 th, td { border-bottom: 1px solid #eee; padding: 5px 6px; text-align: left; vertical-align: top; }
 th { background: #f7f7f7; font-weight: 600; }
+th.col-exclude { white-space: nowrap; }
 td.url, td.title { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Visually distinguishes a row marked for exclusion, independent of
+   (and layered on top of) the status-badge colors in that same row. */
+tr.row-excluded { background: #fdf2f2; }
+tr.row-excluded:hover { background: #fbe7e7; }
 
 /* Status cell reads as a small readable badge rather than plain colored
    text, per the usability-correction request for clearer status indicators. */

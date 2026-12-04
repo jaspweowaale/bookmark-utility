@@ -1,5 +1,75 @@
 # Changelog
 
+## Unreleased (continued, 2026-12-04 ninth pass — individual bookmark selection in Simple Mode's results table)
+
+- **Fixed**: users could not individually select/unselect a bookmark for
+  exclusion directly from the scan results table without switching to
+  Advanced Mode — the only per-row exclude control was a last-column,
+  `advanced-only` checkbox.
+- **Relocated, not duplicated**: the exclude checkbox moved to the first
+  column, visible in both modes, reusing the exact same
+  `exclusionOverrideById` map and `isExcluded()` precedence Advanced Mode's
+  per-row control always used. The old last-column `advanced-only` copy was
+  removed — one selection mechanism, not two, per the explicit "no
+  separate or conflicting selection systems" requirement.
+- New header "select/deselect all visible" checkbox (`#selectAllVisible`):
+  checked/indeterminate/unchecked reflects only the currently-filtered
+  rows. Checking it sets an explicit exclude for every visible row;
+  unchecking it sets an explicit *keep* for every visible row (not merely
+  clearing the decision) — chosen so the header checkbox's own resulting
+  state always matches what every visible row's own checkbox shows
+  immediately afterward, the literal "select/deselect all" contract.
+  Never reads or writes a hidden (filtered-out) row's selection; hidden
+  rows keep whatever they already had and still count in the review
+  totals (`renderExclusionReview()` was never filter-scoped to begin
+  with).
+- New "Clear Selections" button (`#btnClearSelections`): a full reset of
+  every explicit per-row decision, visible or not, reverting every
+  bookmark to whatever the automatic bulk rules (dead-link checkbox,
+  duplicate bulk checkbox) alone would decide. **Deliberately distinct**
+  from "deselect all visible" above — unchecking the header checkbox
+  forces every visible row to an explicit keep (even one a bulk rule would
+  otherwise exclude), while Clear Selections removes the override entirely
+  and lets the bulk rule re-apply. Verified live that these produce
+  different results given an active bulk rule.
+- Each excluded row gets a `row-excluded` CSS class (`#fdf2f2` background)
+  so an exclusion is visually obvious at a glance, independent of the
+  status-badge color already in that row.
+- Added one explanatory sentence above the table naming the checkbox
+  column's purpose plainly ("exclude it from the cleaned export... never
+  deletes it from your imported file").
+- **Explicitly not changed**: `exclusionOverrideById`/`isExcluded()`
+  themselves, `dupExcludeIds`, `exportExcludeBroken`, the Advanced-mode
+  duplicate keep-picker, or anything in `src/*.js` — this is a UI
+  relocation/exposure change, not a rearchitecture of the cleaning engine.
+  Explicit individual overrides already took precedence over bulk rules
+  before this pass; unchanged, now just directly exercisable from Simple
+  Mode too.
+- Live-verified end-to-end (real rebuilt exe, Chrome for Testing headless,
+  `sample-bookmarks.html`): individual select/deselect with correct visual
+  class and review counts; select-all/deselect-all with no filter active;
+  filter-scoped select-all leaving every hidden row untouched, confirmed
+  both directions (a previously-excluded hidden row stays excluded, a
+  previously-kept hidden row stays kept); the header checkbox's own
+  indeterminate state recalculating correctly as the active filter
+  changes; Clear Selections vs. deselect-all-visible producing genuinely
+  different results against an active bulk rule; an individual override
+  beating the bulk dead-link rule; selections surviving a mode switch and
+  a real per-row retest (rescan); and real downloaded cleaned-HTML content
+  matching an exclusion set built entirely from individual checkboxes (no
+  bulk checkbox involved) — 44/44 checks passed.
+- **Hierarchy correction re-verified intact** (`tests/fixtures/hierarchy-fixture.html`,
+  22/22 checks, including the two identically-named "Archive" folders
+  staying distinct and an emptied folder not being auto-removed) — this
+  pass only moved where the checkbox lives in the DOM, not the shared
+  import/export engine, but re-ran the full suite rather than assuming so.
+- Regression: Go test suite clean (unaffected, no `.go` file changed); JS
+  unit suite 48/48 (unaffected, no `src/*.js` file changed this pass).
+- Rebuilt the portable release exe. New SHA-256
+  `135EF1DFAFA5908B82DED58EF8CAD8C35F9DFBDA4C0D006EA290089F0A3D63F6`,
+  7,638,528 bytes.
+- Screenshot: `screenshots/simple_mode_individual_selection_20261204.png`.
+
 ## Unreleased (continued, 2026-12-04 eighth pass — portable folder-hierarchy preservation, release-blocking data-integrity fix)
 
 - **Root cause**: the portable utility never actually preserved folder

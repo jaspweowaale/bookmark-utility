@@ -40,14 +40,24 @@
       <label><input type="checkbox" id="simpleDeadOnlyFilter"> Show dead links only</label>
       <label><input type="checkbox" id="simpleDupOnlyFilter"> Show duplicates only</label>
     </div>
+    <div class="selection-controls">
+      <p class="selection-note">Check a bookmark below to exclude it from the cleaned export in step 4.
+         Checking it never deletes it from your imported file. Automatic dead-link/duplicate
+         exclusions (step 3) show here too -- checking or unchecking a box always overrides them
+         for that one bookmark.</p>
+      <button id="btnClearSelections">Clear Selections</button>
+    </div>
     <table id="resultsTable">
       <thead>
         <tr>
+          <th class="col-exclude">
+            <input type="checkbox" id="selectAllVisible" title="Select or deselect all currently visible bookmarks for exclusion from the cleaned export">
+            Exclude
+          </th>
           <th>Title</th><th>Folder</th><th>URL</th><th>Status</th>
           <th class="advanced-only">HTTP</th><th class="advanced-only">Method</th>
           <th class="advanced-only">Time (ms)</th><th>Dup?</th>
           <th class="advanced-only">Manual</th><th class="advanced-only">Retest</th>
-          <th class="advanced-only">Exclude</th>
         </tr>
       </thead>
       <tbody id="resultsBody"></tbody>
