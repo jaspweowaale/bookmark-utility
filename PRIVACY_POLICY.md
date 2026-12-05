@@ -75,4 +75,4 @@ and its version number revised accordingly.
 
 ## Contact
 
-[placeholder — add a contact address before publishing]
+privacy@holisticdata.com

@@ -15,7 +15,7 @@ README covers usage, not status.
 
 ## Two ways to run this
 
-1. **Browser add-on** (Chrome/Edge, Manifest V3) — install unpacked for
+1. **Browser add-on** (Chrome/Edge/Brave, Manifest V3) — install unpacked for
    now (not published to any store):
    1. `chrome://extensions` → enable Developer mode.
    2. Load unpacked → point at this folder.
