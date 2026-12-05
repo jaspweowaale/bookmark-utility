@@ -29,8 +29,8 @@ Full history in `CHANGELOG.md`.
 
 | File | SHA-256 |
 |---|---|
-| `bookmark-utility-extension-v0.1.0.zip` | `0F5981A211937836FC7B757C5519019C561786758A55FF80FC3DC18685BA7F2A` |
-| `bookmark-utility-portable-v0.1.0.zip` | `19E405B60FC02FF4EE6C6B6BBAFECA9D9C3693560FF7653041552A2E1337CBEB` |
+| `bookmark-utility-extension-v0.1.0.zip` | `80652E5DC73FB85865B8694C83DF6E79E1A9106AF905E2BCE54F4DFF3BDC4BC6` |
+| `bookmark-utility-portable-v0.1.0.zip` | `A7D46B80B6741201BF7F2B85FF23E4BBDA863DD99E51EC475C8C1BD56038656A` |
 
 Verify on Windows after download:
 ```powershell
