@@ -67,9 +67,14 @@ main { padding: 12px 16px; }
 .tab-panel.active { display: block; }
 
 .layout { display: flex; gap: 16px; }
-.folder-tree { width: 220px; flex-shrink: 0; max-height: 70vh; overflow: auto; border: 1px solid #ddd; padding: 6px; font-size: 12px; }
+.folder-tree-wrap { width: 220px; flex-shrink: 0; }
+.folder-tree-controls { display: flex; gap: 6px; margin-bottom: 6px; }
+.folder-tree-controls button { font-size: 11px; padding: 3px 8px; }
+.folder-tree { max-height: 70vh; overflow: auto; border: 1px solid #ddd; padding: 6px; font-size: 12px; }
 .folder-tree div { cursor: pointer; padding: 2px 4px; white-space: nowrap; }
 .folder-tree div.selected { background: #dbeafe; }
+.folder-toggle { width: 16px; height: 16px; padding: 0; border: none; background: none; cursor: pointer; font-size: 10px; line-height: 1; vertical-align: middle; }
+.folder-toggle-spacer { display: inline-block; width: 16px; }
 
 .results-area { flex: 1; min-width: 0; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
@@ -85,6 +90,14 @@ td.url, td.title { max-width: 320px; overflow: hidden; text-overflow: ellipsis; 
 .status-working { color: #0a7d2c; }
 .status-redirected { color: #8a6d00; }
 .status-not-found, .status-gone { color: #b00020; font-weight: 600; }
+
+tr.row-dead { background: #fbe1e4; }
+tr.row-dead:hover { background: #f6cdd3; }
+
+.selection-bar { align-items: center; }
+.selection-note { color: #555; font-size: 12px; margin: 4px 0 8px; }
+.btn-danger { background: #b00020; border-color: #b00020; color: #fff; }
+.btn-danger:hover { filter: brightness(1.1); }
 .status-other-error { color: #b06000; }
 .status-connection-failed { color: #777; }
 .status-skipped, .status-untested { color: #999; }

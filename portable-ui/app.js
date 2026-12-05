@@ -11,6 +11,7 @@ import { simpleStatus } from '../src/simplelabels.js';
 import * as storage from '../src/storage.js';
 import { renderDonationFooter } from '../src/donation.js';
 import { renderAbout } from '../src/about.js';
+import * as foldertree from '../src/foldertree.js';
 
 const SESSION_TOKEN = window.__SESSION_TOKEN__;
 const el = (id) => document.getElementById(id);
@@ -76,6 +77,42 @@ let simpleDupOnlyFilter = false;
 let searchQuery = '';
 let scanStopRequested = false;
 let scanActive = false;
+let selectedFolderPath = null; // array of folder titles, or null for "all"
+let folderNodes = [];
+let collapsedFolderKeys = new Set(); // collapsed by default -- reseeded on every fresh import
+
+function rebuildFolderTree() {
+  folderNodes = foldertree.buildFolderTree(workingTree);
+  collapsedFolderKeys = new Set(foldertree.allFolderKeys(folderNodes));
+  selectedFolderPath = null;
+}
+
+function renderFolderTree() {
+  foldertree.renderFolderTree(el('folderTree'), {
+    nodes: folderNodes,
+    selectedPath: selectedFolderPath,
+    collapsedKeys: collapsedFolderKeys,
+    onSelect: (path) => {
+      selectedFolderPath = path;
+      renderFolderTree();
+      renderResultsTable();
+    },
+    onToggle: (key) => {
+      if (collapsedFolderKeys.has(key)) collapsedFolderKeys.delete(key);
+      else collapsedFolderKeys.add(key);
+      renderFolderTree();
+    },
+  });
+}
+
+function matchesFolder(entry) {
+  if (!selectedFolderPath) return true;
+  if (!entry.path || entry.path.length < selectedFolderPath.length) return false;
+  for (let i = 0; i < selectedFolderPath.length; i++) {
+    if (entry.path[i] !== selectedFolderPath[i]) return false;
+  }
+  return true;
+}
 
 // --- Selection + delete/undo workflow state, all in-memory only, never
 // persisted via storage.js, reset on every fresh import.
@@ -310,11 +347,13 @@ async function handleImportFile(file) {
   selectedIds = new Set();
   lastDeletion = null;
   recomputeDuplicates();
+  rebuildFolderTree();
   el('importSummary').textContent = `Imported ${bookmarkEntries.length} bookmark(s). Your original file was only read, never modified.`;
   el('step-scan').hidden = false;
   el('step-clean').hidden = false;
   el('step-export').hidden = false;
   renderCounters();
+  renderFolderTree();
   renderResultsTable();
   renderDuplicates();
   renderCollectionStatus();
@@ -356,7 +395,7 @@ function renderCounters() {
 }
 
 function getFilteredEntries() {
-  let entries = bookmarkEntries;
+  let entries = bookmarkEntries.filter(matchesFolder);
   if (uiMode === 'simple' && (simpleDeadOnlyFilter || simpleDupOnlyFilter)) {
     entries = entries.filter((e) => {
       const matchesDead = simpleDeadOnlyFilter && linktest.isConfirmedBroken(resultsByUrl[e.url]);
@@ -383,6 +422,26 @@ function getFilteredEntries() {
   return entries;
 }
 
+// Renders a bookmark's URL as a real clickable link (http/https only --
+// see linktest.isSafeClickableUrl) so normal browser behaviour (open in
+// new tab, right-click "copy link", middle-click, etc.) all work
+// natively. Nothing here intercepts the click or suppresses any default
+// browser action.
+function appendUrlCell(td, url) {
+  if (linktest.isSafeClickableUrl(url)) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = url;
+    a.title = url;
+    td.appendChild(a);
+  } else {
+    td.textContent = url;
+    td.title = url;
+  }
+}
+
 function renderResultsTable() {
   const tbody = el('resultsBody');
   tbody.textContent = '';
@@ -396,7 +455,10 @@ function renderResultsTable() {
     const result = resultsByUrl[entry.url] || null;
     const dupCount = duplicateCountByUrl.get(entry.url) || 1;
     const tr = document.createElement('tr');
-    tr.className = selectedIds.has(entry.id) ? 'row-selected' : '';
+    tr.className = [
+      selectedIds.has(entry.id) ? 'row-selected' : '',
+      linktest.isConfirmedBroken(result) ? 'row-dead' : '',
+    ].filter(Boolean).join(' ');
 
     // First column, both modes: the single selection checkbox -- a
     // conventional, neutral "is this row selected" toggle. Selecting never
@@ -428,8 +490,7 @@ function renderResultsTable() {
 
     const tdUrl = document.createElement('td');
     tdUrl.className = 'url';
-    tdUrl.textContent = entry.url;
-    tdUrl.title = entry.url;
+    appendUrlCell(tdUrl, entry.url);
     tr.appendChild(tdUrl);
 
     const tdStatus = document.createElement('td');
@@ -454,6 +515,18 @@ function renderResultsTable() {
         diag.className = 'explain';
         diag.textContent = result.timedOut ? `Timed out: ${result.errorMessage}` : result.errorMessage;
         tdStatus.appendChild(diag);
+      } else if (result && result.classification === 'skipped') {
+        // Previously bare "skipped" with no reason in Advanced mode -- a
+        // skipped result has skipReason/skipDetail, not errorMessage.
+        // Reuses simpleStatus()'s explain text, same wording Simple mode
+        // already shows, rather than re-deciding the mapping again.
+        const explain = simpleStatus(result).explain;
+        if (explain) {
+          const diag = document.createElement('div');
+          diag.className = 'explain';
+          diag.textContent = explain;
+          tdStatus.appendChild(diag);
+        }
       }
     }
     tr.appendChild(tdStatus);
@@ -478,7 +551,6 @@ function renderResultsTable() {
     tr.appendChild(tdDup);
 
     const tdManual = document.createElement('td');
-    tdManual.className = 'advanced-only';
     const manualRecord = manualVerificationByUrl[entry.url] || null;
     const manualSelect = document.createElement('select');
     for (const [value, label] of [['unverified', 'Unverified'], ['ok', 'OK'], ['broken', 'Broken']]) {
@@ -497,7 +569,6 @@ function renderResultsTable() {
     tr.appendChild(tdManual);
 
     const tdRetest = document.createElement('td');
-    tdRetest.className = 'advanced-only';
     const retestBtn = document.createElement('button');
     retestBtn.textContent = 'Retest';
     retestBtn.addEventListener('click', () => runScan([entry], { forceRetest: true }));
@@ -738,6 +809,28 @@ el('btnRetestFailed').addEventListener('click', () => {
 // "Select/deselect all visible": adjusts `selectedIds` for every currently-
 // visible (filtered) bookmark only -- a hidden bookmark's selection is
 // never read or written here, so it keeps whatever it already had.
+el('btnRetestSelected').addEventListener('click', () => {
+  runScan(bookmarkEntries.filter((e) => selectedIds.has(e.id)), { forceRetest: true });
+});
+el('btnRetestFolder').addEventListener('click', async () => {
+  if (!selectedFolderPath) {
+    el('progress').textContent = 'Select a folder in the tree first.';
+    return;
+  }
+  // forceRetest so this genuinely retests a folder already tested before,
+  // not just whatever in it is still untested.
+  runScan(bookmarkEntries.filter(matchesFolder), { forceRetest: true });
+});
+
+el('btnExpandAllFolders').addEventListener('click', () => {
+  collapsedFolderKeys.clear();
+  renderFolderTree();
+});
+el('btnCollapseAllFolders').addEventListener('click', () => {
+  collapsedFolderKeys = new Set(foldertree.allFolderKeys(folderNodes));
+  renderFolderTree();
+});
+
 el('selectAllVisible').addEventListener('change', (e) => {
   const checked = e.target.checked;
   for (const entry of getFilteredEntries()) {

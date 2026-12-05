@@ -13,11 +13,44 @@ export function safeUrlParse(url) {
 // Heuristic only: checks the literal hostname/IP written in the URL. A public
 // hostname that *resolves* to a private address, or a redirect that lands on
 // one, cannot be detected this way without DNS visibility the browser doesn't
-// expose to extensions. Document this limitation wherever results are shown.
+// expose to extensions (confirmed: fetch()'s redirect:'manual' mode never
+// exposes a redirect's Location to script, in any context, by design --
+// this is not a gap specific to this project). Document this limitation
+// wherever results are shown.
 export function isExcludedHost(hostname) {
   const h = (hostname || '').toLowerCase();
   if (!h) return true;
-  if (h === 'localhost' || h.endsWith('.localhost') || h === '127.0.0.1' || h === '::1') return true;
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+
+  // Bracketed IPv6 literal -- URL.hostname includes the brackets (unlike
+  // IPv4, which is always returned bare). Handled as its own branch so it
+  // can never fall into the bare-hostname heuristic below: an IPv6
+  // literal has no dots, so without this branch EVERY IPv6 address --
+  // public or private -- was being misclassified as an internal bare
+  // hostname (a real false-positive found 2026-12-05, not theoretical:
+  // it would have refused to scan a legitimate public IPv6-only
+  // bookmark). The checks below mirror net.IP's IsLoopback/
+  // IsLinkLocalUnicast/IsPrivate used on the portable utility's Go side.
+  if (h.startsWith('[') && h.endsWith(']')) {
+    const addr = h.slice(1, -1);
+    if (addr === '::1') return true; // loopback
+    const firstGroup = addr.split(':')[0];
+    if (firstGroup === 'fe80') return true; // link-local fe80::/10
+    if (/^f[cd][0-9a-f]{0,2}$/.test(firstGroup)) return true; // unique local fc00::/7
+    // IPv4-mapped, either the dotted form (::ffff:a.b.c.d) or the fully
+    // hex-canonicalised form URL parsing actually produces
+    // (::ffff:HHHH:HHHH) -- extract the embedded IPv4 and re-check it.
+    const v4Dotted = addr.match(/::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i);
+    if (v4Dotted) return isExcludedHost(v4Dotted[1]);
+    const v4Hex = addr.match(/::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+    if (v4Hex) {
+      const hi = parseInt(v4Hex[1], 16);
+      const lo = parseInt(v4Hex[2], 16);
+      return isExcludedHost(`${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`);
+    }
+    return false; // a real public IPv6 address
+  }
+
   if (h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.lan') || h.endsWith('.home')) return true;
   if (!h.includes('.')) return true; // bare hostnames ("router", "nas") are almost always internal
   const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
@@ -29,8 +62,25 @@ export function isExcludedHost(hostname) {
     if (a === 192 && b === 168) return true;
     if (a === 169 && b === 254) return true;
     if (a === 127) return true;
+    // 100.64.0.0/10 -- RFC 6598 carrier-grade NAT space, also what
+    // Tailscale/similar overlay networks commonly assign (found
+    // 2026-12-05: neither this nor the Go side covered it, even though
+    // this project's own infrastructure uses a Tailscale address in
+    // exactly this range).
+    if (a === 100 && b >= 64 && b <= 127) return true;
   }
   return false;
+}
+
+// Single source of truth for "safe to render as a clickable link" -- used
+// by both distributions' results-table rendering. Deliberately permissive
+// about WHERE the link points (private/skipped addresses are still safe
+// for a user to open in their own browser themselves -- this is about
+// scheme safety for a clickable <a href>, not about scan-exclusion, which
+// is a separate, unrelated decision made by isExcludedHost above).
+export function isSafeClickableUrl(url) {
+  const parsed = safeUrlParse(url);
+  return !!parsed && /^https?:$/.test(parsed.protocol);
 }
 
 export function classify(httpStatus, redirected) {

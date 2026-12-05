@@ -6,6 +6,7 @@ import * as importexport from '../src/importexport.js';
 import { simpleStatus } from '../src/simplelabels.js';
 import { renderDonationFooter } from '../src/donation.js';
 import { renderAbout } from '../src/about.js';
+import * as foldertree from '../src/foldertree.js';
 
 const STATUS_LABELS = {
   working: 'Working',
@@ -34,6 +35,8 @@ let autoRemoveEnabled = false;
 let reviewWorkspaceItems = [];
 let uiMode = 'simple'; // 'simple' | 'advanced' — never persisted; every load/switch-to-Simple resets this
 let simpleDeadOnlyFilter = false;
+let folderNodes = [];
+let collapsedFolderKeys = new Set(); // collapsed by default -- reseeded to "all" on every fresh tree build
 
 const el = (id) => document.getElementById(id);
 
@@ -87,6 +90,7 @@ async function init() {
   const tree = await bk.getFullTree();
   flatEntries = bk.flatten(tree);
   bookmarkEntries = flatEntries.filter((e) => !e.isFolder && e.url);
+  rebuildFolderTree();
 
   resultsByUrl = await storage.getResultsByUrl();
   const manualAll = await storage.manualVerification.getAll();
@@ -155,28 +159,28 @@ function recomputeDuplicates() {
 
 /* ---------------- Folder tree ---------------- */
 
-function renderFolderTree() {
-  const container = el('folderTree');
-  container.textContent = '';
-  const allDiv = document.createElement('div');
-  allDiv.textContent = 'All folders';
-  if (!selectedFolderPath) allDiv.classList.add('selected');
-  allDiv.addEventListener('click', () => selectFolder(null));
-  container.appendChild(allDiv);
-
-  for (const f of flatEntries.filter((e) => e.isFolder)) {
-    const div = document.createElement('div');
-    div.style.paddingLeft = `${f.path.length * 12 + 4}px`;
-    div.textContent = f.title || '(untitled folder)';
-    const fullPath = f.path.concat([f.title]);
-    if (selectedFolderPath && pathsEqual(selectedFolderPath, fullPath)) div.classList.add('selected');
-    div.addEventListener('click', () => selectFolder(fullPath));
-    container.appendChild(div);
-  }
+// Rebuilds the tree AND resets collapse state to "all collapsed" -- called
+// only when the underlying bookmark tree itself changes (init, import,
+// after a removal/recovery), never on a plain re-render, so a user's
+// expand/collapse clicks survive selecting a different folder or finishing
+// a scan.
+function rebuildFolderTree() {
+  folderNodes = foldertree.buildFolderTree(flatEntries);
+  collapsedFolderKeys = new Set(foldertree.allFolderKeys(folderNodes));
 }
 
-function pathsEqual(a, b) {
-  return a.length === b.length && a.every((v, i) => v === b[i]);
+function renderFolderTree() {
+  foldertree.renderFolderTree(el('folderTree'), {
+    nodes: folderNodes,
+    selectedPath: selectedFolderPath,
+    collapsedKeys: collapsedFolderKeys,
+    onSelect: selectFolder,
+    onToggle: (key) => {
+      if (collapsedFolderKeys.has(key)) collapsedFolderKeys.delete(key);
+      else collapsedFolderKeys.add(key);
+      renderFolderTree();
+    },
+  });
 }
 
 function selectFolder(path) {
@@ -212,6 +216,11 @@ function renderCounters() {
     span.textContent = `${label}: ${value}`;
     container.appendChild(span);
   }
+}
+
+function updateSelectedCount() {
+  const el2 = el('selectedCount');
+  if (el2) el2.textContent = `${selectedIds.size} selected`;
 }
 
 function renderStatusFilterOptions() {
@@ -257,6 +266,26 @@ function getFilteredRows() {
   });
 }
 
+// Renders a bookmark's URL as a real clickable link (http/https only --
+// see linktest.isSafeClickableUrl) so normal browser behaviour (open in
+// new tab, right-click "copy link", middle-click, etc.) all work
+// natively. Nothing here intercepts the click or suppresses any default
+// browser action.
+function appendUrlCell(td, url) {
+  if (linktest.isSafeClickableUrl(url)) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = url;
+    a.title = url;
+    td.appendChild(a);
+  } else {
+    td.textContent = url;
+    td.title = url;
+  }
+}
+
 /* ---------------- Results table ---------------- */
 
 function renderResultsTable() {
@@ -274,13 +303,13 @@ function buildRow(row) {
   tr.dataset.url = entry.url;
 
   const tdCheck = document.createElement('td');
-  tdCheck.className = 'advanced-only';
   const checkbox = document.createElement('input');
   checkbox.type = 'checkbox';
   checkbox.checked = selectedIds.has(entry.id);
   checkbox.addEventListener('change', () => {
     if (checkbox.checked) selectedIds.add(entry.id);
     else selectedIds.delete(entry.id);
+    updateSelectedCount();
   });
   tdCheck.appendChild(checkbox);
   tr.appendChild(tdCheck);
@@ -297,14 +326,15 @@ function buildRow(row) {
 
   const tdUrl = document.createElement('td');
   tdUrl.className = 'url';
-  tdUrl.textContent = entry.url;
-  tdUrl.title = entry.url;
+  appendUrlCell(tdUrl, entry.url);
   tr.appendChild(tdUrl);
 
   const tdStatus = document.createElement('td');
   tdStatus.className = `cell-status status-${result ? result.classification : 'untested'}`;
   renderStatusCellContent(tdStatus, result);
   tr.appendChild(tdStatus);
+
+  tr.classList.toggle('row-dead', linktest.isConfirmedBroken(result));
 
   const tdHttp = document.createElement('td');
   tdHttp.className = 'cell-http advanced-only';
@@ -332,7 +362,6 @@ function buildRow(row) {
   tr.appendChild(tdDup);
 
   const tdManual = document.createElement('td');
-  tdManual.className = 'advanced-only';
   const select = document.createElement('select');
   for (const [value, label] of [['unverified', 'Unverified'], ['ok', 'OK'], ['broken', 'Broken']]) {
     const opt = document.createElement('option');
@@ -348,6 +377,13 @@ function buildRow(row) {
   });
   tdManual.appendChild(select);
   tr.appendChild(tdManual);
+
+  const tdRetest = document.createElement('td');
+  const retestBtn = document.createElement('button');
+  retestBtn.textContent = 'Retest';
+  retestBtn.addEventListener('click', () => testEntries([entry], { forceRetest: true }));
+  tdRetest.appendChild(retestBtn);
+  tr.appendChild(tdRetest);
 
   return tr;
 }
@@ -381,6 +417,19 @@ function renderStatusCellContent(td, result) {
     diag.className = 'explain';
     diag.textContent = result.timedOut ? `Timed out: ${result.errorMessage}` : result.errorMessage;
     td.appendChild(diag);
+  } else if (result && result.classification === 'skipped') {
+    // Previously bare "Skipped" with no reason in Advanced mode -- a
+    // skipped result has skipReason/skipDetail, not errorMessage, so the
+    // branch above never caught it. Reuses simpleStatus()'s explain text
+    // (same wording Simple mode already shows) rather than re-deciding
+    // the mapping a second time.
+    const explain = simpleStatus(result).explain;
+    if (explain) {
+      const diag = document.createElement('div');
+      diag.className = 'explain';
+      diag.textContent = explain;
+      td.appendChild(diag);
+    }
   }
 }
 
@@ -391,6 +440,7 @@ function updateRowDisplay(url) {
     const statusCell = tr.querySelector('.cell-status');
     statusCell.className = `cell-status status-${result ? result.classification : 'untested'}`;
     renderStatusCellContent(statusCell, result);
+    tr.classList.toggle('row-dead', linktest.isConfirmedBroken(result));
     tr.querySelector('.cell-http').textContent = result && result.httpStatus != null ? String(result.httpStatus) : '';
     tr.querySelector('.cell-method').textContent = result ? result.method : '';
     tr.querySelector('.cell-time').textContent = result && result.responseTimeMs != null ? String(result.responseTimeMs) : '';
@@ -542,11 +592,14 @@ async function unflagSelected() {
 }
 
 async function removeEntries(entries, reason) {
-  // Hard backstop at the actual mutation point, not just a hidden button:
-  // every removal path (manual, duplicate-cleanup, auto-remove) funnels
-  // through here, so gating here means Simple mode can never delete a
-  // bookmark regardless of which caller reached this function.
-  if (uiMode === 'simple') return;
+  // Simple mode may now remove bookmarks too (v0.1.1: selection and
+  // cleanup are available in both modes) -- the safety guarantee is
+  // explicit confirmation + an automatic backup before every removal
+  // (both still unconditional below), not a blanket Simple-mode block.
+  // auto-remove-after-test remains Advanced-only and forced off on
+  // entering Simple mode (see applyMode()/maybeAutoRemove()) -- that is
+  // the one removal path that stays gated, since it is the only one with
+  // no per-action confirmation step.
   if (entries.length === 0) return;
   const items = entries.map((e) => ({ id: e.id, parentId: e.parentId, index: e.index, title: e.title, url: e.url }));
   await storage.createBackup(items, reason);
@@ -575,6 +628,7 @@ async function removeEntries(entries, reason) {
   renderResultsTable();
   renderCounters();
   renderDuplicates();
+  updateSelectedCount();
   await loadBackupsList();
   if (failures.length > 0) {
     await showAlert(`${removedIds.size} bookmark(s) removed; ${failures.length} failed (a backup covering all requested items was already created, so recovery is unaffected): ${failures.map((f) => f.error.message).join('; ')}`);
@@ -777,6 +831,7 @@ async function reloadBookmarksTree() {
   const tree = await bk.getFullTree();
   flatEntries = bk.flatten(tree);
   bookmarkEntries = flatEntries.filter((e) => !e.isFolder && e.url);
+  rebuildFolderTree();
   recomputeDuplicates();
   renderFolderTree();
   renderCounters();
@@ -816,11 +871,38 @@ function wireEvents() {
     renderResultsTable();
   });
 
+  el('btnExpandAllFolders').addEventListener('click', () => {
+    collapsedFolderKeys.clear();
+    renderFolderTree();
+  });
+  el('btnCollapseAllFolders').addEventListener('click', () => {
+    collapsedFolderKeys = new Set(foldertree.allFolderKeys(folderNodes));
+    renderFolderTree();
+  });
+
   el('selectAll').addEventListener('change', (e) => {
     const ids = getFilteredRows().map((r) => r.entry.id);
     if (e.target.checked) ids.forEach((id) => selectedIds.add(id));
     else ids.forEach((id) => selectedIds.delete(id));
     renderResultsTable();
+    updateSelectedCount();
+  });
+  el('btnSelectAllVisible').addEventListener('click', () => {
+    for (const r of getFilteredRows()) selectedIds.add(r.entry.id);
+    renderResultsTable();
+    updateSelectedCount();
+  });
+  el('btnSelectConfirmedDead').addEventListener('click', () => {
+    for (const r of getFilteredRows()) {
+      if (linktest.isConfirmedBroken(r.result)) selectedIds.add(r.entry.id);
+    }
+    renderResultsTable();
+    updateSelectedCount();
+  });
+  el('btnDeselectAll').addEventListener('click', () => {
+    selectedIds.clear();
+    renderResultsTable();
+    updateSelectedCount();
   });
 
   el('btnTestAll').addEventListener('click', () => testEntries(bookmarkEntries));
@@ -832,7 +914,11 @@ function wireEvents() {
       await showAlert('Select a folder in the tree first.');
       return;
     }
-    testEntries(bookmarkEntries.filter(matchesFolder));
+    // forceRetest so this genuinely retests a folder already tested before
+    // (previously it silently skipped anything with an existing result,
+    // which made it a no-op the second time you clicked it on the same
+    // folder).
+    testEntries(bookmarkEntries.filter(matchesFolder), { forceRetest: true });
   });
   el('btnTestSelected').addEventListener('click', () => testEntries(bookmarkEntries.filter((e) => selectedIds.has(e.id)), { forceRetest: true }));
   el('btnRetestFailed').addEventListener('click', () => {

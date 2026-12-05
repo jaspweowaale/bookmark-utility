@@ -17,7 +17,7 @@
   <button class="tab-btn active" data-tab="results">Results</button>
   <button class="tab-btn advanced-only" data-tab="duplicates">Duplicates</button>
   <button class="tab-btn advanced-only" data-tab="importexport">Import / Export</button>
-  <button class="tab-btn advanced-only" data-tab="backups">Backups &amp; Settings</button>
+  <button class="tab-btn" data-tab="backups">Backups &amp; Settings</button>
 </nav>
 
 <div id="liveNotice" class="notice" hidden>
@@ -27,7 +27,13 @@
 <main>
   <section id="tab-results" class="tab-panel active">
     <div class="layout">
-      <aside id="folderTree" class="folder-tree"></aside>
+      <aside class="folder-tree-wrap">
+        <div class="folder-tree-controls">
+          <button type="button" id="btnExpandAllFolders">Expand All</button>
+          <button type="button" id="btnCollapseAllFolders">Collapse All</button>
+        </div>
+        <div id="folderTree" class="folder-tree"></div>
+      </aside>
       <div class="results-area">
         <div class="toolbar">
           <input id="search" type="search" placeholder="Search title or URL">
@@ -36,18 +42,27 @@
           <button id="btnTestAll">Test All</button>
           <button id="btnStopScan" hidden>Stop Scan</button>
           <button id="btnTestFolder">Test Selected Folder</button>
-          <button id="btnTestSelected" class="advanced-only">Test Selected</button>
+          <button id="btnTestSelected">Retest Selected</button>
           <button id="btnRetestFailed" class="advanced-only">Retest Failed</button>
           <button id="btnOpenSelected" class="advanced-only">Open Selected for Manual Check</button>
           <button id="btnFlagSelected" class="advanced-only">Flag Confirmed-Broken Selected</button>
           <button id="btnUnflagSelected" class="advanced-only">Unflag Selected</button>
-          <button id="btnRemoveSelected" class="advanced-only">Remove Selected</button>
           <span id="progress" class="progress"></span>
         </div>
+        <div class="toolbar selection-bar">
+          <span id="selectedCount">0 selected</span>
+          <button id="btnSelectAllVisible">Select All Visible</button>
+          <button id="btnSelectConfirmedDead">Select Confirmed Dead</button>
+          <button id="btnDeselectAll">Deselect All</button>
+          <button id="btnRemoveSelected" class="btn-danger">Remove Selected</button>
+        </div>
+        <p class="selection-note">Selecting never changes anything by itself — only "Remove Selected"
+           removes bookmarks, and that always asks first. A backup is made before every removal and
+           can be restored from the Backups &amp; Settings tab.</p>
         <table id="resultsTable">
           <thead>
             <tr>
-              <th class="advanced-only"><input type="checkbox" id="selectAll"></th>
+              <th><input type="checkbox" id="selectAll" title="Select or deselect all currently visible rows"></th>
               <th>Title</th>
               <th>Folder</th>
               <th>URL</th>
@@ -57,7 +72,8 @@
               <th class="advanced-only">Time (ms)</th>
               <th class="advanced-only">Tested</th>
               <th class="advanced-only">Dup?</th>
-              <th class="advanced-only">Manual check</th>
+              <th>Manual check</th>
+              <th>Retest</th>
             </tr>
           </thead>
           <tbody id="resultsBody"></tbody>

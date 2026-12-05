@@ -415,13 +415,26 @@ func doProbe(target *url.URL, method string, timeout time.Duration) probeResult 
 // safeDialContext (whatever a hostname ACTUALLY resolves to) use the exact
 // same check -- one source of truth, not two copies that could drift.
 func isExcludedIP(ip net.IP) bool {
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast()
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return true
+	}
+	// 100.64.0.0/10 -- RFC 6598 carrier-grade NAT space, also what
+	// Tailscale/similar overlay networks commonly assign. None of the
+	// net.IP helpers above cover it (found 2026-12-05): IsPrivate() is
+	// RFC 1918 + RFC 4193 only. This project's own infrastructure uses a
+	// Tailscale address in exactly this range, so this was a real gap,
+	// not a theoretical one.
+	if v4 := ip.To4(); v4 != nil && v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
+		return true
+	}
+	return false
 }
 
 // isExcludedHost mirrors src/linktest.js's rule closely enough for this
-// safety-only purpose (it does not need to be byte-identical — Go's
-// net.IP helpers additionally cover IPv6 private/link-local ranges that
-// the JS version is documented as not covering).
+// safety-only purpose (it does not need to be byte-identical — this side
+// gets IPv6 private/link-local coverage for free via net.IP's own
+// helpers, where the JS side needs its own explicit bracketed-literal
+// handling, added 2026-12-05 alongside this file's CGNAT/Tailscale fix).
 func isExcludedHost(host string) bool {
 	h := strings.ToLower(host)
 	if h == "" || h == "localhost" || strings.HasSuffix(h, ".localhost") {

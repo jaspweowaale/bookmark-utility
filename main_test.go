@@ -67,6 +67,10 @@ func TestIsExcludedHost(t *testing.T) {
 		{"169.254.1.1", true}, // link-local
 		{"::1", true},         // IPv6 loopback
 		{"fe80::1", true},     // IPv6 link-local
+		{"100.64.0.1", true},  // RFC 6598 CGNAT / Tailscale-style range
+		{"100.100.100.1", true},
+		{"100.63.255.255", false}, // just below the /10 range
+		{"100.128.0.1", false},    // just above the /10 range
 	}
 	for _, c := range cases {
 		got := isExcludedHost(c.host)

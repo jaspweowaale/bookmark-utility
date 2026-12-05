@@ -1,5 +1,86 @@
 # Changelog
 
+## 0.1.1
+
+- **Fixed real gap in shared `isExcludedHost()` (both distributions)**:
+  neither side excluded `100.64.0.0/10` (RFC 6598 CGNAT, also commonly
+  used by Tailscale-style overlay networks — this project's own
+  infrastructure uses an address in this exact range). Added to both
+  `src/linktest.js` and `main.go`'s `isExcludedIP()`.
+- **Fixed a false positive in `src/linktest.js`'s `isExcludedHost()`**:
+  any IPv6 address, public or private, was being misclassified as an
+  excluded "bare hostname" (no dots) and skipped — a legitimate public
+  IPv6-only bookmark would never have been scanned. Added proper
+  bracketed-IPv6 handling (loopback, link-local, unique-local, IPv4-mapped)
+  so only genuinely private/internal IPv6 addresses are excluded now.
+  Go's side was already correct here via `net.IP`'s own helpers.
+- **Verified, not changed**: redirect-to-private-address detection for the
+  browser extension's `fetch()`-based probe remains architecturally
+  impossible to add — confirmed via the Fetch spec that `redirect:'manual'`
+  never exposes a Location header to script, in any context, by design.
+  The portable utility's Go backend already closes this gap via
+  `safeDialContext`/`probeCheckRedirect` (DNS-resolution-level, not just
+  text-based). This asymmetry is pre-existing, disclosed, and unfixable
+  via JS — not a regression.
+- **Verified, already correct, no change needed**: the app already opens
+  idle in both distributions (no auto-scan on load — scanning only runs
+  from an explicit button click), and bookmark folder paths were already
+  shown everywhere results are displayed (Results table, Duplicates tab,
+  review workspace) in both distributions.
+- Confirmed-dead rows (`not-found`/`gone`, GET-confirmed) now get a
+  `row-dead` class highlighting the **entire row** in red, not just the
+  status cell, in both distributions — reuses the existing shared
+  `linktest.isConfirmedBroken()` check, no new logic.
+- Fixed `package-release.ps1`: it previously wiped the entire `dist/`
+  folder on every rebuild via a blanket `Remove-Item`, silently destroying
+  anything placed there outside its own output (found: this had already
+  deleted a `dist/store-assets/` folder of generated screenshots once).
+  Now removes only its own prior `extension-v*`/`portable-v*` directories
+  and zips.
+- **New: collapsible folder tree, both distributions.** New shared
+  `src/foldertree.js` (collapsed by default, individual expand/collapse,
+  Expand All/Collapse All). The extension's existing flat indented list is
+  replaced by this; the portable utility had no folder navigation at all
+  before this and gains it fresh, wired into its existing search/filter
+  pipeline.
+- **Bookmark URLs are now real clickable links** (`http`/`https` only —
+  see the new shared `linktest.isSafeClickableUrl()`), both distributions.
+  Previously plain text. Opens in a new tab; nothing intercepts the click,
+  so normal browser behaviour (right-click, copy link, middle-click) all
+  work unmodified.
+- **Fixed: Advanced mode showed bare "skipped" with no reason**, both
+  distributions — a skipped result carries `skipReason`/`skipDetail`, not
+  `errorMessage`, so the existing diagnostic-detail branch never caught
+  it. Now reuses `simpleStatus()`'s explain text in Advanced mode too,
+  rather than re-deciding the wording a second time.
+- **Extension: selection, manual verification, and removal are now
+  available in Simple mode** (previously Advanced-only, matching the
+  portable utility's already-shipped selection-and-action workflow).
+  `removeEntries()`'s former hard `if (uiMode === 'simple') return`
+  backstop is removed — explicit confirmation + an automatic backup
+  before every removal (both unconditional, unchanged) are the safety
+  guarantee now, not a blanket mode block. Added "Select All Visible",
+  "Select Confirmed Dead", "Deselect All" buttons and a selected-count
+  display; un-gated the per-row checkbox and manual-verification columns;
+  un-gated the Backups & Settings tab so Simple-mode users can reach
+  recovery for anything they remove. Auto-remove-after-test remains
+  Advanced-only and forced off in Simple mode — unchanged, since it is
+  the one removal path with no per-action confirmation.
+- Added a per-row Retest button to the extension's results table,
+  matching the portable utility's existing one — reuses `testEntries()`
+  unchanged.
+- **Retesting is now available in Simple mode, both distributions**:
+  per-row Retest column un-gated (was Advanced-only in both); "Retest
+  Selected" un-gated/added (extension: renamed the existing
+  `btnTestSelected`, already force-retested, for clarity; portable: new
+  button, didn't exist before); "Retest This Folder" fixed/added
+  (extension's existing `btnTestFolder` silently skipped already-tested
+  URLs — now passes `forceRetest: true`; portable had no per-folder test
+  at all before this, now has a dedicated button next to the folder tree).
+- Portable's Manual-verification column was still Advanced-only (missed
+  in the first Simple-mode pass, which only covered the extension) — now
+  un-gated to match.
+
 ## Unreleased (continued, 2026-12-04 end-of-day closeout — verification only, no code changes)
 
 Full detail: `HANDOVER_20261204.md`. Verified git HEAD `1bb3b3d`, working

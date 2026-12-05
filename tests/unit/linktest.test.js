@@ -1,5 +1,15 @@
 import { test, assert, assertEqual } from '../harness.js';
-import { classify, isExcludedHost, isConfirmedBroken, isExcludedAsBroken, testOneUrl, runLinkTests, sensitiveUrlReason, safeUrlParse } from '../../src/linktest.js';
+import { classify, isExcludedHost, isConfirmedBroken, isExcludedAsBroken, testOneUrl, runLinkTests, sensitiveUrlReason, safeUrlParse, isSafeClickableUrl } from '../../src/linktest.js';
+
+test('isSafeClickableUrl: http/https only, including excluded/private ones (clickability is unrelated to scan-exclusion)', () => {
+  assert(isSafeClickableUrl('https://example.com/'));
+  assert(isSafeClickableUrl('http://example.com/'));
+  assert(isSafeClickableUrl('http://192.168.1.1/'), 'a private address is still safe to click, just not to scan');
+  assert(!isSafeClickableUrl('javascript:alert(1)'));
+  assert(!isSafeClickableUrl('chrome://settings'));
+  assert(!isSafeClickableUrl('ftp://example.com/'));
+  assert(!isSafeClickableUrl('not a url'));
+});
 
 test('classify: 404/410 are distinct from generic 4xx', () => {
   assertEqual(classify(404, false), 'not-found');
@@ -16,13 +26,19 @@ test('classify: 2xx is working unless redirected, 3xx is redirected', () => {
 });
 
 test('isExcludedHost: private/local ranges and bare hostnames excluded', () => {
-  for (const h of ['localhost', '127.0.0.1', '10.0.0.5', '172.16.0.1', '192.168.1.1', '169.254.1.1', 'router', 'nas.local', 'box.internal']) {
+  for (const h of ['localhost', '127.0.0.1', '10.0.0.5', '172.16.0.1', '192.168.1.1', '169.254.1.1', 'router', 'nas.local', 'box.internal',
+    '100.64.0.1', '100.100.100.1', // RFC 6598 CGNAT / Tailscale-style range
+    '[::1]', '[fe80::1]', '[fc00::1]', '[fd12:3456:789a::1]', // IPv6 loopback/link-local/unique-local
+    '[::ffff:192.168.1.1]', '[::ffff:7f00:1]']) { // IPv4-mapped IPv6, dotted and hex forms
     assert(isExcludedHost(h), `${h} should be excluded`);
   }
 });
 
 test('isExcludedHost: ordinary public hostnames are not excluded', () => {
-  for (const h of ['example.com', 'sub.example.org', '93.184.216.34']) {
+  for (const h of ['example.com', 'sub.example.org', '93.184.216.34',
+    '[2606:4700:4700::1111]']) { // public IPv6 (Cloudflare DNS) -- found misclassified as
+    // excluded 2026-12-05 before the bracketed-literal branch existed, since an IPv6
+    // address has no dots and was falling into the bare-hostname heuristic.
     assert(!isExcludedHost(h), `${h} should not be excluded`);
   }
 });

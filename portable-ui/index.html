@@ -34,6 +34,7 @@
     <div class="scan-controls">
       <button id="btnScan" class="btn-primary">Scan for Dead Links</button>
       <button id="btnStopScan" hidden>Stop Scan</button>
+      <button id="btnRetestSelected">Retest Selected</button>
       <button id="btnRetestFailed" class="advanced-only">Retest Failed</button>
       <span class="progress" id="progress"></span>
     </div>
@@ -60,22 +61,32 @@
       <button id="btnUndoDelete" hidden>Undo Deletion</button>
       <input type="search" id="simpleSearchFilter" placeholder="Search title, URL, or folder...">
     </div>
-    <div class="results-scroll">
-      <table id="resultsTable">
-        <thead>
-          <tr>
-            <th class="col-select">
-              <input type="checkbox" id="selectAllVisible" title="Select or deselect all currently visible bookmarks">
-              Select
-            </th>
-            <th>Title</th><th>Folder</th><th>URL</th><th>Status</th>
-            <th class="advanced-only">HTTP</th><th class="advanced-only">Method</th>
-            <th class="advanced-only">Time (ms)</th><th>Dup?</th>
-            <th class="advanced-only">Manual</th><th class="advanced-only">Retest</th>
-          </tr>
-        </thead>
-        <tbody id="resultsBody"></tbody>
-      </table>
+    <div class="layout">
+      <aside class="folder-tree-wrap">
+        <div class="folder-tree-controls">
+          <button type="button" id="btnExpandAllFolders">Expand All</button>
+          <button type="button" id="btnCollapseAllFolders">Collapse All</button>
+        </div>
+        <div id="folderTree" class="folder-tree"></div>
+        <button type="button" id="btnRetestFolder" class="folder-retest-btn">Retest This Folder</button>
+      </aside>
+      <div class="results-scroll">
+        <table id="resultsTable">
+          <thead>
+            <tr>
+              <th class="col-select">
+                <input type="checkbox" id="selectAllVisible" title="Select or deselect all currently visible bookmarks">
+                Select
+              </th>
+              <th>Title</th><th>Folder</th><th>URL</th><th>Status</th>
+              <th class="advanced-only">HTTP</th><th class="advanced-only">Method</th>
+              <th class="advanced-only">Time (ms)</th><th>Dup?</th>
+              <th>Manual</th><th>Retest</th>
+            </tr>
+          </thead>
+          <tbody id="resultsBody"></tbody>
+        </table>
+      </div>
     </div>
   </section>
 

@@ -96,7 +96,20 @@ h3 { font-size: 12px; margin: 0 0 6px; }
    above it (already sticky to the viewport) and everything in steps 3-4
    below it become a long scroll away. A fixed viewport-relative height
    keeps both ends of the workflow reachable regardless of collection size. */
+.layout { display: flex; gap: 16px; align-items: flex-start; }
+.folder-tree-wrap { width: 220px; flex-shrink: 0; }
+.folder-tree-controls { display: flex; gap: 6px; margin-bottom: 6px; }
+.folder-tree-controls button { font-size: 11px; padding: 3px 8px; }
+.folder-tree { max-height: 60vh; overflow: auto; border: 1px solid #eee; border-radius: 4px; padding: 6px; font-size: 12px; background: #fff; }
+.folder-retest-btn { margin-top: 6px; width: 100%; font-size: 12px; }
+.folder-tree div { cursor: pointer; padding: 2px 4px; white-space: nowrap; border-radius: 3px; }
+.folder-tree div.selected { background: #eaf2fb; }
+.folder-toggle { width: 16px; height: 16px; padding: 0; border: none; background: none; cursor: pointer; font-size: 10px; line-height: 1; vertical-align: middle; }
+.folder-toggle-spacer { display: inline-block; width: 16px; }
+
 .results-scroll {
+  flex: 1;
+  min-width: 0;
   max-height: 60vh;
   overflow-y: auto;
   border: 1px solid #eee;
@@ -123,6 +136,8 @@ td.url, td.title { max-width: 380px; overflow: hidden; text-overflow: ellipsis; 
    red/danger -- selecting a bookmark doesn't by itself mean deleting it. */
 tr.row-selected { background: #eaf2fb; }
 tr.row-selected:hover { background: #dcebf8; }
+tr.row-dead { background: #fbe1e4; }
+tr.row-dead:hover { background: #f6cdd3; }
 
 /* Status cell reads as a small readable badge rather than plain colored
    text, per the usability-correction request for clearer status indicators. */

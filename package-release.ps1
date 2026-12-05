@@ -6,8 +6,14 @@ Set-Location $PSScriptRoot
 
 $version = (Get-Content manifest.json | ConvertFrom-Json).version
 $dist = Join-Path $PSScriptRoot 'dist'
-if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
-New-Item -ItemType Directory -Path $dist | Out-Null
+# Remove only this script's OWN prior outputs, not the whole dist/ folder --
+# a blanket Remove-Item here previously destroyed dist/store-assets/
+# (screenshots, promo tile) on every rebuild, since that's a sibling
+# directory under dist/ that this script doesn't own and never recreates.
+New-Item -ItemType Directory -Path $dist -Force | Out-Null
+Get-ChildItem $dist -Filter 'extension-v*' -Directory | Remove-Item -Recurse -Force
+Get-ChildItem $dist -Filter 'portable-v*' -Directory | Remove-Item -Recurse -Force
+Get-ChildItem $dist -Filter 'bookmark-utility-*.zip' -File | Remove-Item -Force
 
 # --- Extension package: trimmed zip, store-submission contents only ---
 $extDir = Join-Path $dist "extension-v$version"
