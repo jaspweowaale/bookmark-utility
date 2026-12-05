@@ -18,17 +18,19 @@ License: MIT.
 First public beta. Highlights from this release cycle: selection-and-
 action cleaning workflow (Export Selected / Delete Selected / Undo),
 folder-hierarchy-preserving import/export, duplicate detection, a dead-
-link scanner with HEAD→GET confirmation, and layered network-safety
+link scanner with HEAD→GET confirmation, layered network-safety
 protections (embedded-credential stripping, DNS-resolution-level
-private-address validation, sensitive-URL heuristics, proxy support).
+private-address validation, sensitive-URL heuristics, proxy support),
+and a shared About dialog (version, publisher, license, website,
+privacy summary, voluntary Ko-fi link) in both distributions.
 Full history in `CHANGELOG.md`.
 
 ## Downloads and checksums (SHA-256)
 
 | File | SHA-256 |
 |---|---|
-| `bookmark-utility-extension-v0.1.0.zip` | `35BA0A7F643C70714588546F9618E72398556694D8D64D3777205BD49151D3DB` |
-| `bookmark-utility-portable-v0.1.0.zip` | `0F41289772D20BB0A8ADB33C0214B430C6B3C6D56011FF95FEEE2E790797F7F4` |
+| `bookmark-utility-extension-v0.1.0.zip` | `0F5981A211937836FC7B757C5519019C561786758A55FF80FC3DC18685BA7F2A` |
+| `bookmark-utility-portable-v0.1.0.zip` | `19E405B60FC02FF4EE6C6B6BBAFECA9D9C3693560FF7653041552A2E1337CBEB` |
 
 Verify on Windows after download:
 ```powershell
