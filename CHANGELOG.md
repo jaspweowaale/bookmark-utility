@@ -2,6 +2,42 @@
 
 ## 0.1.1
 
+- **Fixed Stop Scan, which could appear to do nothing.** Two real bugs,
+  reproduced against a mocked probe under real execution (not just code
+  reading): nothing ever re-checked whether stop had been requested once
+  every in-flight slot was genuinely hung (a scan could sit for its full
+  timeout after clicking Stop), and nothing ever aborted the actual
+  in-flight request. Fixed in the shared `src/linktest.js`: one
+  `AbortController` per scan run, a 150ms poll catches the
+  all-slots-hung case, and the abort signal now threads through to both
+  probes (portable's `goHttpProbe`/`apiCall` had no abort wiring at all
+  before this). Results that resolve after stop was requested are
+  discarded, never recorded as a false failure; genuinely-completed
+  results from before the stop are unaffected. Two new permanent
+  regression tests.
+- **Fixed folder navigation showing a fake top-level "(untitled
+  folder)"** wrapping "Bookmarks bar"/"Other bookmarks" — the browser's
+  own invisible root bookmark node (empty title, empty path) was being
+  rendered as if it were a real folder. Fixed in the shared
+  `src/foldertree.js` by skipping only the one node matching both an
+  empty title and an empty path; genuine unnamed folders anywhere else
+  always have a non-empty path, so nothing else is affected. Clicking a
+  folder's name now selects *and* expands it; the arrow toggles
+  expansion independently, without changing selection, and its clickable
+  area was enlarged (16px → 24px).
+- **Added bookmark editing**, both distributions, both UI modes: a new
+  "Edit" column with inline Title/URL fields and Save/Cancel. Preserves
+  identity (id) and folder location; the extension calls
+  `chrome.bookmarks.update()` (new `bk.updateBookmark()`), the portable
+  utility updates its working collection. A real correctness risk was
+  found and fixed before shipping: the portable utility's working/
+  original trees share object references, so editing in place would
+  have silently corrupted "Export Original (All)" — fixed by replacing
+  the array slot with a new object instead, matching the existing
+  delete/undo pattern. Scan status resets automatically when the URL
+  changes (results are keyed by URL); nothing here auto-retests or
+  normalizes the URL.
+
 - **Fixed real gap in shared `isExcludedHost()` (both distributions)**:
   neither side excluded `100.64.0.0/10` (RFC 6598 CGNAT, also commonly
   used by Tailscale-style overlay networks — this project's own

@@ -37,6 +37,7 @@ let uiMode = 'simple'; // 'simple' | 'advanced' — never persisted; every load/
 let simpleDeadOnlyFilter = false;
 let folderNodes = [];
 let collapsedFolderKeys = new Set(); // collapsed by default -- reseeded to "all" on every fresh tree build
+let editingEntryId = null; // id of the single row currently in edit mode, or null
 
 const el = (id) => document.getElementById(id);
 
@@ -185,6 +186,11 @@ function renderFolderTree() {
 
 function selectFolder(path) {
   selectedFolderPath = path;
+  // Clicking a folder's name both selects it AND expands it (reveals its
+  // own children) -- a separate action from the arrow, which only
+  // toggles expansion without changing selection (see renderFolderTree's
+  // onToggle). "All folders" (path === null) has no key to expand.
+  if (path) collapsedFolderKeys.delete(path.join(' '));
   renderFolderTree();
   renderResultsTable();
 }
@@ -314,10 +320,21 @@ function buildRow(row) {
   tdCheck.appendChild(checkbox);
   tr.appendChild(tdCheck);
 
+  const isEditing = editingEntryId === entry.id;
+
   const tdTitle = document.createElement('td');
   tdTitle.className = 'title';
-  tdTitle.textContent = entry.title;
-  tdTitle.title = entry.title;
+  let titleInput = null;
+  if (isEditing) {
+    titleInput = document.createElement('input');
+    titleInput.type = 'text';
+    titleInput.className = 'edit-title-input';
+    titleInput.value = entry.title;
+    tdTitle.appendChild(titleInput);
+  } else {
+    tdTitle.textContent = entry.title;
+    tdTitle.title = entry.title;
+  }
   tr.appendChild(tdTitle);
 
   const tdFolder = document.createElement('td');
@@ -326,7 +343,16 @@ function buildRow(row) {
 
   const tdUrl = document.createElement('td');
   tdUrl.className = 'url';
-  appendUrlCell(tdUrl, entry.url);
+  let urlInput = null;
+  if (isEditing) {
+    urlInput = document.createElement('input');
+    urlInput.type = 'text';
+    urlInput.className = 'edit-url-input';
+    urlInput.value = entry.url;
+    tdUrl.appendChild(urlInput);
+  } else {
+    appendUrlCell(tdUrl, entry.url);
+  }
   tr.appendChild(tdUrl);
 
   const tdStatus = document.createElement('td');
@@ -385,7 +411,61 @@ function buildRow(row) {
   tdRetest.appendChild(retestBtn);
   tr.appendChild(tdRetest);
 
+  const tdEdit = document.createElement('td');
+  if (isEditing) {
+    const saveBtn = document.createElement('button');
+    saveBtn.textContent = 'Save';
+    saveBtn.addEventListener('click', () => saveEdit(entry, titleInput.value, urlInput.value));
+    const cancelBtn = document.createElement('button');
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.addEventListener('click', () => {
+      editingEntryId = null;
+      renderResultsTable();
+    });
+    tdEdit.appendChild(saveBtn);
+    tdEdit.appendChild(cancelBtn);
+  } else {
+    const editBtn = document.createElement('button');
+    editBtn.textContent = 'Edit';
+    editBtn.addEventListener('click', () => {
+      editingEntryId = entry.id;
+      renderResultsTable();
+    });
+    tdEdit.appendChild(editBtn);
+  }
+  tr.appendChild(tdEdit);
+
   return tr;
+}
+
+// Title and/or URL -- preserves the bookmark's identity (id) and folder
+// location (parentId/position); chrome.bookmarks.update() only ever
+// changes the fields it's given. If the URL changed, resultsByUrl is
+// keyed by URL, so the entry simply has no result under its new URL and
+// renders as "Untested" on the next render -- no explicit reset needed,
+// and nothing here auto-starts a retest (an explicit Retest click is
+// still required, same as any other untested bookmark). The URL is saved
+// exactly as typed -- no normalization, no silent rewriting.
+async function saveEdit(entry, newTitle, newUrl) {
+  const title = newTitle.trim();
+  const url = newUrl.trim();
+  if (!url) {
+    await showAlert('URL cannot be empty.');
+    return;
+  }
+  try {
+    await bk.updateBookmark(entry.id, { title, url });
+  } catch (err) {
+    await showAlert(`Could not update bookmark: ${err.message}`);
+    return;
+  }
+  entry.title = title;
+  entry.url = url;
+  editingEntryId = null;
+  recomputeDuplicates();
+  renderResultsTable();
+  renderCounters();
+  renderDuplicates();
 }
 
 // Renders the Status cell's content for the current mode. Simple mode shows

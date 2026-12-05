@@ -95,10 +95,22 @@ export function classify(httpStatus, redirected) {
 // Default probe: the browser's own fetch(), subject to the browser's CORS
 // enforcement (fine in an extension with host permissions, which is exempt
 // from per-target CORS — not fine for a plain page, see setHttpProbe below).
-async function browserFetchProbe(url, method, timeoutMs) {
+// `stopSignal` (optional) is the one shared AbortSignal runLinkTests creates
+// per run -- aborting it here, in addition to the per-request timeout, is
+// what lets a Stop click actually cancel an in-flight request instead of
+// only stopping new ones from being scheduled (found 2026-12-05: pump()
+// previously only re-checked shouldStop() between dispatches, so an
+// already-in-flight request ran to its own full timeout regardless of
+// Stop being clicked).
+async function browserFetchProbe(url, method, timeoutMs, stopSignal) {
   const start = (typeof performance !== 'undefined' ? performance.now() : Date.now());
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onStop = () => controller.abort();
+  if (stopSignal) {
+    if (stopSignal.aborted) controller.abort();
+    else stopSignal.addEventListener('abort', onStop);
+  }
   try {
     const resp = await fetch(url, {
       method,
@@ -117,11 +129,13 @@ async function browserFetchProbe(url, method, timeoutMs) {
     return {
       ok: false,
       timedOut: err && err.name === 'AbortError',
+      stoppedByUser: !!stopSignal && stopSignal.aborted,
       message: err && err.message ? err.message : String(err),
       responseTimeMs: elapsed,
     };
   } finally {
     clearTimeout(timer);
+    if (stopSignal) stopSignal.removeEventListener('abort', onStop);
   }
 }
 
@@ -139,8 +153,8 @@ export function setHttpProbe(fn) {
   httpProbe = fn;
 }
 
-async function fetchOnce(url, method, timeoutMs) {
-  return httpProbe(url, method, timeoutMs);
+async function fetchOnce(url, method, timeoutMs, stopSignal) {
+  return httpProbe(url, method, timeoutMs, stopSignal);
 }
 
 // Conservative on purpose: path keywords are the strong signal; query-
@@ -188,7 +202,7 @@ export function sensitiveUrlReason(parsed) {
   return null;
 }
 
-export async function testOneUrl(url, { timeoutMs = 10000 } = {}) {
+export async function testOneUrl(url, { timeoutMs = 10000, stopSignal } = {}) {
   const timestamp = new Date().toISOString();
   const parsed = safeUrlParse(url);
   if (!parsed || !/^https?:$/.test(parsed.protocol)) {
@@ -209,11 +223,11 @@ export async function testOneUrl(url, { timeoutMs = 10000 } = {}) {
     return { url, timestamp, method: 'none', classification: 'skipped', skipReason: 'sensitive-url', skipDetail: sensitiveReason, httpStatus: null };
   }
 
-  let r = await fetchOnce(url, 'HEAD', timeoutMs);
+  let r = await fetchOnce(url, 'HEAD', timeoutMs, stopSignal);
   let method = 'HEAD';
 
   if (!r.ok || r.status === 405 || r.status === 501 || r.status === 404 || r.status === 410) {
-    r = await fetchOnce(url, 'GET', timeoutMs);
+    r = await fetchOnce(url, 'GET', timeoutMs, stopSignal);
     method = 'GET';
   }
 
@@ -271,6 +285,20 @@ export function runLinkTests(entries, { concurrency = 5, perDomainLimit = 2, tim
     const hostActive = new Map();
     let active = 0;
     let stopped = false;
+    // One AbortController shared by every request in this run. Aborting it
+    // ONCE, the instant stop is detected, is what actually cancels
+    // in-flight requests (see browserFetchProbe) -- previously nothing
+    // aborted them, so pump() only ever stopped scheduling NEW requests
+    // and had to wait out whatever was already in flight.
+    const stopController = new AbortController();
+    // pump() is otherwise only re-entered when a request completes via its
+    // own .finally() -- with every slot full and every one of them
+    // genuinely hung (the exact scenario Stop exists for), nothing would
+    // ever re-check shouldStop() at all without this. 150ms is responsive
+    // enough to feel immediate without meaningfully polling.
+    const stopPoll = setInterval(() => {
+      if (!stopped && shouldStop()) pump();
+    }, 150);
 
     function hostOf(url) {
       const p = safeUrlParse(url);
@@ -284,12 +312,13 @@ export function runLinkTests(entries, { concurrency = 5, perDomainLimit = 2, tim
         // that call must still be allowed to resolve once it's the last
         // one, or a stop requested while anything is active hangs forever
         // (the caller's await never returns, scanActive never resets).
-        if (active === 0) resolve();
+        if (active === 0) { clearInterval(stopPoll); resolve(); }
         return;
       }
       if (shouldStop()) {
         stopped = true;
-        if (active === 0) resolve();
+        stopController.abort();
+        if (active === 0) { clearInterval(stopPoll); resolve(); }
         return;
       }
       while (active < concurrency) {
@@ -306,9 +335,16 @@ export function runLinkTests(entries, { concurrency = 5, perDomainLimit = 2, tim
         const h = hostOf(entry.url);
         hostActive.set(h, (hostActive.get(h) || 0) + 1);
         active++;
-        testOneUrl(entry.url, { timeoutMs })
+        testOneUrl(entry.url, { timeoutMs, stopSignal: stopController.signal })
           .then((result) => {
-            onResult(entry, result);
+            // Discard anything resolving after stop was requested --
+            // typically a cancelled/aborted in-flight request, which must
+            // never be recorded as a genuine "connection failed" result.
+            // This also means the scan can be cleanly restarted/retested
+            // later: the URL stays untested rather than wrongly marked
+            // broken. completed results already delivered before this
+            // point are never touched.
+            if (!stopped) onResult(entry, result);
           })
           .finally(() => {
             hostActive.set(h, (hostActive.get(h) || 0) - 1);
@@ -316,7 +352,7 @@ export function runLinkTests(entries, { concurrency = 5, perDomainLimit = 2, tim
             pump();
           });
       }
-      if (queue.length === 0 && active === 0) resolve();
+      if (queue.length === 0 && active === 0) { clearInterval(stopPoll); resolve(); }
     }
 
     pump();

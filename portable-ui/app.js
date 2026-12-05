@@ -16,11 +16,12 @@ import * as foldertree from '../src/foldertree.js';
 const SESSION_TOKEN = window.__SESSION_TOKEN__;
 const el = (id) => document.getElementById(id);
 
-async function apiCall(path, body) {
+async function apiCall(path, body, signal) {
   const resp = await fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Session-Token': SESSION_TOKEN },
     body: JSON.stringify(body),
+    signal,
   });
   if (!resp.ok) throw new Error(`${path} -> HTTP ${resp.status}`);
   return resp.json();
@@ -28,14 +29,22 @@ async function apiCall(path, body) {
 
 // --- Adapter 1: networking. Same result shape testOneUrl() already expects
 // from the browser's fetch() — only the transport changes. ---
-async function goHttpProbe(url, method, timeoutMs) {
+// stopSignal (optional) is the shared AbortSignal runLinkTests creates per
+// run; wiring it into this fetch() is what lets Stop Scan actually cancel
+// an in-flight request to the local backend instead of waiting out
+// whatever the Go side's own timeoutMs enforcement was going to do anyway
+// (found 2026-12-05: this adapter previously ignored any stop signal
+// entirely, so the JS side's own wait kept blocking until the full
+// timeout elapsed regardless of Stop being clicked).
+async function goHttpProbe(url, method, timeoutMs, stopSignal) {
   const start = performance.now();
   try {
-    return await apiCall('/api/probe', { url, method, timeoutMs });
+    return await apiCall('/api/probe', { url, method, timeoutMs }, stopSignal);
   } catch (err) {
     return {
       ok: false,
       timedOut: false,
+      stoppedByUser: !!stopSignal && stopSignal.aborted,
       message: `local backend unreachable: ${err.message}`,
       responseTimeMs: Math.round(performance.now() - start),
     };
@@ -80,6 +89,7 @@ let scanActive = false;
 let selectedFolderPath = null; // array of folder titles, or null for "all"
 let folderNodes = [];
 let collapsedFolderKeys = new Set(); // collapsed by default -- reseeded on every fresh import
+let editingEntryId = null; // id of the single row currently in edit mode, or null
 
 function rebuildFolderTree() {
   folderNodes = foldertree.buildFolderTree(workingTree);
@@ -94,6 +104,9 @@ function renderFolderTree() {
     collapsedKeys: collapsedFolderKeys,
     onSelect: (path) => {
       selectedFolderPath = path;
+      // Clicking a folder's name both selects it AND expands it; the
+      // arrow (onToggle below) only toggles expansion, never selection.
+      if (path) collapsedFolderKeys.delete(path.join(' '));
       renderFolderTree();
       renderResultsTable();
     },
@@ -478,10 +491,21 @@ function renderResultsTable() {
     tdSelect.appendChild(selectCheckbox);
     tr.appendChild(tdSelect);
 
+    const isEditing = editingEntryId === entry.id;
+
     const tdTitle = document.createElement('td');
     tdTitle.className = 'title';
-    tdTitle.textContent = entry.title;
-    tdTitle.title = entry.title;
+    let titleInput = null;
+    if (isEditing) {
+      titleInput = document.createElement('input');
+      titleInput.type = 'text';
+      titleInput.className = 'edit-title-input';
+      titleInput.value = entry.title;
+      tdTitle.appendChild(titleInput);
+    } else {
+      tdTitle.textContent = entry.title;
+      tdTitle.title = entry.title;
+    }
     tr.appendChild(tdTitle);
 
     const tdFolder = document.createElement('td');
@@ -490,7 +514,16 @@ function renderResultsTable() {
 
     const tdUrl = document.createElement('td');
     tdUrl.className = 'url';
-    appendUrlCell(tdUrl, entry.url);
+    let urlInput = null;
+    if (isEditing) {
+      urlInput = document.createElement('input');
+      urlInput.type = 'text';
+      urlInput.className = 'edit-url-input';
+      urlInput.value = entry.url;
+      tdUrl.appendChild(urlInput);
+    } else {
+      appendUrlCell(tdUrl, entry.url);
+    }
     tr.appendChild(tdUrl);
 
     const tdStatus = document.createElement('td');
@@ -575,8 +608,64 @@ function renderResultsTable() {
     tdRetest.appendChild(retestBtn);
     tr.appendChild(tdRetest);
 
+    const tdEdit = document.createElement('td');
+    if (isEditing) {
+      const saveBtn = document.createElement('button');
+      saveBtn.textContent = 'Save';
+      saveBtn.addEventListener('click', () => saveEdit(entry, titleInput.value, urlInput.value));
+      const cancelBtn = document.createElement('button');
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.addEventListener('click', () => {
+        editingEntryId = null;
+        renderResultsTable();
+      });
+      tdEdit.appendChild(saveBtn);
+      tdEdit.appendChild(cancelBtn);
+    } else {
+      const editBtn = document.createElement('button');
+      editBtn.textContent = 'Edit';
+      editBtn.addEventListener('click', () => {
+        editingEntryId = entry.id;
+        renderResultsTable();
+      });
+      tdEdit.appendChild(editBtn);
+    }
+    tr.appendChild(tdEdit);
+
     tbody.appendChild(tr);
   }
+}
+
+// Title and/or URL. Does NOT mutate `entry` in place: workingTree starts
+// as `originalImportedTree.slice()` -- a shallow copy, so its entries are
+// the SAME objects as originalImportedTree's. Mutating one in place would
+// silently corrupt "Export Original (All)", which must only ever reflect
+// the untouched import. Instead, replaces workingTree's array slot with a
+// new object (same pattern deleteSelected/undoDeletion already use for
+// the same reason) and re-derives bookmarkEntries, leaving
+// originalImportedTree's own object fully untouched.
+// Preserves identity (id) and folder location (parentId/path, both
+// carried over unchanged). If the URL changed, resultsByUrl is keyed by
+// URL, so the entry simply has no result under its new URL and renders
+// as "Untested" -- no explicit reset needed, and nothing here auto-starts
+// a retest. Saved exactly as typed, no normalization.
+function saveEdit(entry, newTitle, newUrl) {
+  const title = newTitle.trim();
+  const url = newUrl.trim();
+  if (!url) {
+    el('progress').textContent = 'URL cannot be empty.';
+    return;
+  }
+  const idx = workingTree.findIndex((e) => e.id === entry.id);
+  if (idx === -1) return; // already removed (e.g. Delete Selected) while the edit form was open
+  workingTree[idx] = { ...workingTree[idx], title, url };
+  bookmarkEntries = workingTree.filter((e) => !e.isFolder && e.url);
+  editingEntryId = null;
+  recomputeDuplicates();
+  renderCounters();
+  renderResultsTable();
+  renderDuplicates();
+  renderCollectionStatus();
 }
 
 function updateProgress(done, total) {

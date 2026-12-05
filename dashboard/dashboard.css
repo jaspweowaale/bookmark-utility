@@ -73,8 +73,8 @@ main { padding: 12px 16px; }
 .folder-tree { max-height: 70vh; overflow: auto; border: 1px solid #ddd; padding: 6px; font-size: 12px; }
 .folder-tree div { cursor: pointer; padding: 2px 4px; white-space: nowrap; }
 .folder-tree div.selected { background: #dbeafe; }
-.folder-toggle { width: 16px; height: 16px; padding: 0; border: none; background: none; cursor: pointer; font-size: 10px; line-height: 1; vertical-align: middle; }
-.folder-toggle-spacer { display: inline-block; width: 16px; }
+.folder-toggle { width: 24px; height: 24px; padding: 0; border: none; background: none; cursor: pointer; font-size: 11px; line-height: 1; vertical-align: middle; display: inline-flex; align-items: center; justify-content: center; }
+.folder-toggle-spacer { display: inline-block; width: 24px; }
 
 .results-area { flex: 1; min-width: 0; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
@@ -93,6 +93,9 @@ td.url, td.title { max-width: 320px; overflow: hidden; text-overflow: ellipsis; 
 
 tr.row-dead { background: #fbe1e4; }
 tr.row-dead:hover { background: #f6cdd3; }
+
+.edit-title-input { width: 100%; min-width: 120px; }
+.edit-url-input { width: 100%; min-width: 220px; }
 
 .selection-bar { align-items: center; }
 .selection-note { color: #555; font-size: 12px; margin: 4px 0 8px; }

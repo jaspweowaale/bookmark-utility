@@ -104,8 +104,8 @@ h3 { font-size: 12px; margin: 0 0 6px; }
 .folder-retest-btn { margin-top: 6px; width: 100%; font-size: 12px; }
 .folder-tree div { cursor: pointer; padding: 2px 4px; white-space: nowrap; border-radius: 3px; }
 .folder-tree div.selected { background: #eaf2fb; }
-.folder-toggle { width: 16px; height: 16px; padding: 0; border: none; background: none; cursor: pointer; font-size: 10px; line-height: 1; vertical-align: middle; }
-.folder-toggle-spacer { display: inline-block; width: 16px; }
+.folder-toggle { width: 24px; height: 24px; padding: 0; border: none; background: none; cursor: pointer; font-size: 11px; line-height: 1; vertical-align: middle; display: inline-flex; align-items: center; justify-content: center; }
+.folder-toggle-spacer { display: inline-block; width: 24px; }
 
 .results-scroll {
   flex: 1;
@@ -138,6 +138,9 @@ tr.row-selected { background: #eaf2fb; }
 tr.row-selected:hover { background: #dcebf8; }
 tr.row-dead { background: #fbe1e4; }
 tr.row-dead:hover { background: #f6cdd3; }
+
+.edit-title-input { width: 100%; min-width: 120px; }
+.edit-url-input { width: 100%; min-width: 220px; }
 
 /* Status cell reads as a small readable badge rather than plain colored
    text, per the usability-correction request for clearer status indicators. */

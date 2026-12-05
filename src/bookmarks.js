@@ -38,6 +38,18 @@ export async function updateTitle(id, newTitle) {
   return chrome.bookmarks.update(id, { title: newTitle });
 }
 
+// Used by the Edit action (title and/or URL) -- separate from
+// updateTitle() above (which the flag/unflag title-prefix logic already
+// relies on unchanged) so neither call site has to reason about the
+// other's shape. chrome.bookmarks.update() keeps the bookmark's id,
+// parentId, and position untouched; only the fields passed here change.
+export async function updateBookmark(id, { title, url }) {
+  const changes = {};
+  if (title !== undefined) changes.title = title;
+  if (url !== undefined) changes.url = url;
+  return chrome.bookmarks.update(id, changes);
+}
+
 export async function removeBookmark(id) {
   return chrome.bookmarks.remove(id);
 }

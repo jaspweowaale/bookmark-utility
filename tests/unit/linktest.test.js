@@ -261,6 +261,80 @@ test('runLinkTests: stop requested with nothing in flight resolves immediately',
   assert(!timedOut, 'runLinkTests should resolve immediately when stop is already true and nothing is active');
 });
 
+// Found 2026-12-05: Stop Scan appeared to do nothing when every in-flight
+// request was genuinely hung (nothing else re-invoked pump() to notice
+// shouldStop() had flipped true, and nothing ever aborted the underlying
+// fetch()). Reproduced against a `fetch` mock that only resolves when its
+// AbortSignal actually fires -- this would hang for the full 20s timeout
+// below without the fix.
+test('runLinkTests: a genuinely hung request is actually cancelled (not just stopped-from-scheduling) when stop is requested', async () => {
+  const original = window.fetch;
+  let sawAbort = false;
+  window.fetch = (url, opts) => new Promise((resolve, reject) => {
+    if (opts && opts.signal) {
+      if (opts.signal.aborted) { sawAbort = true; reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); return; }
+      opts.signal.addEventListener('abort', () => {
+        sawAbort = true;
+        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+      });
+    }
+    // Otherwise never resolves -- simulates a genuinely hung server.
+  });
+  try {
+    let stopNow = false;
+    setTimeout(() => { stopNow = true; }, 50);
+    const t0 = Date.now();
+    let timedOut = false;
+    await Promise.race([
+      runLinkTests([{ url: 'http://a.example.com/' }], { timeoutMs: 20000, shouldStop: () => stopNow }),
+      new Promise((resolve) => setTimeout(() => { timedOut = true; resolve(); }, 1000)),
+    ]);
+    assert(!timedOut, `runLinkTests did not resolve a genuinely hung request within 1s of stop (would hang ~20s without cancellation) -- took >${Date.now() - t0}ms`);
+    assert(sawAbort, 'the mocked fetch never received/observed an abort signal -- stop is not actually cancelling the in-flight request');
+  } finally {
+    window.fetch = original;
+  }
+});
+
+test('runLinkTests: a result completed before stop is preserved; one still in flight at stop time is discarded, not recorded as a failure', async () => {
+  const original = window.fetch;
+  window.fetch = (url, opts) => {
+    if (url.includes('fast')) {
+      return Promise.resolve({ status: 200, url, redirected: false, body: { cancel: () => {} } });
+    }
+    // Matches real fetch(): an already-aborted signal rejects immediately
+    // rather than waiting for a future 'abort' event that already fired
+    // (browserFetchProbe's HEAD->GET fallback makes a second, independent
+    // fetch() call whose local controller is pre-aborted once the outer
+    // stop signal has already fired once).
+    if (opts && opts.signal && opts.signal.aborted) {
+      return Promise.reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    }
+    return new Promise((resolve, reject) => {
+      if (opts && opts.signal) {
+        opts.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+      }
+    });
+  };
+  try {
+    let stopNow = false;
+    setTimeout(() => { stopNow = true; }, 50);
+    const results = [];
+    let timedOut = false;
+    await Promise.race([
+      runLinkTests(
+        [{ url: 'http://fast.example.com/' }, { url: 'http://hung.example.com/' }],
+        { concurrency: 5, perDomainLimit: 5, timeoutMs: 20000, onResult: (e, r) => results.push(e.url), shouldStop: () => stopNow }
+      ),
+      new Promise((resolve) => setTimeout(() => { timedOut = true; resolve(); }, 1000)),
+    ]);
+    assert(!timedOut, 'did not resolve promptly after stop');
+    assertEqual(results, ['http://fast.example.com/'], 'the already-completed fast result must survive; the cancelled hung one must not appear at all');
+  } finally {
+    window.fetch = original;
+  }
+});
+
 async function mockWrap(responses, fn) {
   const restore = mockFetchSequence(responses);
   try {
