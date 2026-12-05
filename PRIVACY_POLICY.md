@@ -1,7 +1,7 @@
 # Privacy Policy — Bookmark Utility
 
-**Draft — not yet published anywhere.** Version 0.1.0. Written for both
-distribution forms: the browser extension and the portable Windows utility.
+Version 0.1.0. Written for both distribution forms: the browser extension
+and the portable Windows utility.
 
 ## Summary
 
