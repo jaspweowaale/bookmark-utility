@@ -5,6 +5,7 @@ import * as storage from '../src/storage.js';
 import * as importexport from '../src/importexport.js';
 import { simpleStatus } from '../src/simplelabels.js';
 import { renderDonationFooter } from '../src/donation.js';
+import { renderAbout } from '../src/about.js';
 
 const STATUS_LABELS = {
   working: 'Working',
@@ -877,3 +878,5 @@ function wireEvents() {
 
 init();
 renderDonationFooter(document.getElementById('donationFooter'));
+renderAbout(el('aboutDialog'), { logoSrc: '../icons/icon128.png' });
+el('btnAbout').addEventListener('click', () => el('aboutDialog').showModal());

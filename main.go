@@ -39,7 +39,7 @@ import (
 	"time"
 )
 
-//go:embed portable-ui src
+//go:embed portable-ui src icons
 var webFS embed.FS
 
 var (
@@ -91,6 +91,7 @@ func main() {
 	mux.HandleFunc("/", serveIndex)
 	mux.Handle("/portable-ui/", http.FileServer(http.FS(webFS)))
 	mux.Handle("/src/", http.FileServer(http.FS(webFS)))
+	mux.Handle("/icons/", http.FileServer(http.FS(webFS)))
 	mux.HandleFunc("/api/probe", withAuth(handleProbe))
 	mux.HandleFunc("/api/storage/put", withAuth(handleStoragePut))
 	mux.HandleFunc("/api/storage/get", withAuth(handleStorageGet))

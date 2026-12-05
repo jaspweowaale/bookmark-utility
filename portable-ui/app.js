@@ -10,6 +10,7 @@ import * as importexport from '../src/importexport.js';
 import { simpleStatus } from '../src/simplelabels.js';
 import * as storage from '../src/storage.js';
 import { renderDonationFooter } from '../src/donation.js';
+import { renderAbout } from '../src/about.js';
 
 const SESSION_TOKEN = window.__SESSION_TOKEN__;
 const el = (id) => document.getElementById(id);
@@ -181,6 +182,8 @@ el('modeToggle').addEventListener('click', () => {
 });
 applyMode();
 renderDonationFooter(document.getElementById('donationFooter'));
+renderAbout(el('aboutDialog'), { logoSrc: '/icons/icon128.png' });
+el('btnAbout').addEventListener('click', () => el('aboutDialog').showModal());
 
 function recomputeDuplicates() {
   duplicateGroups = findDuplicates(bookmarkEntries);
