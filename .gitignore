@@ -17,6 +17,10 @@ Thumbs.db
 /bookmark-utility-data/
 /go.sum
 
+# Local-only packaging output (package-release.ps1) — built artifacts,
+# never committed; nothing here implies anything has been published.
+/dist/
+
 # Review-only screenshots (sanitized test-session captures for management
 # design review) — not source, not committed; retained on disk only.
 /screenshots/
@@ -26,6 +30,13 @@ Thumbs.db
 # uncommitted in tests/ once during real-world testing (removed, never
 # staged or committed). This repo's own fixtures are named deliberately
 # differently (sample-bookmarks.html, hierarchy-fixture.html, etc.) and are
-# unaffected by this pattern.
-bookmarks_*.html
+# unaffected by this pattern. Broadened to *bookmarks_*.html (leading
+# wildcard) after finding browser-prefixed export names ("chrom
+# bookmarks_...", "brave bookmarks_...") slipped past the anchored version.
+*bookmarks_*.html
+
+# Personal bookmark export staging area used for acceptance testing --
+# real exports, never fixtures; excluded as a whole folder, not just by
+# filename pattern.
+/bookmark rela exports/
 

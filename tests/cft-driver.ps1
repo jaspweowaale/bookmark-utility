@@ -257,9 +257,16 @@ function Set-CdpFileInput {
       $buffer = New-Object byte[] 1048576
       $sb = New-Object System.Text.StringBuilder
       $i = 0
+      # Cap raised from 30 to 300 (max ~300MB) -- a page that has already
+      # rendered a large real-world results table (thousands of rows) by
+      # the time a SECOND DOM.getDocument depth=-1 is issued in the same
+      # session produces a response large enough to exceed the original
+      # 30-iteration cap, surfacing as a false NO_DOCUMENT (depth=1 was
+      # tried as a fix and made it worse -- it under-serializes and
+      # querySelector then fails to resolve even a shallow element).
       do {
         $i++
-        if ($i -gt 30) { return $null }
+        if ($i -gt 300) { return $null }
         $t = $ws.ReceiveAsync([ArraySegment[byte]]::new($buffer), $cts.Token)
         $t.Wait()
         $r = $t.Result

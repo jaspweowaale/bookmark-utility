@@ -166,9 +166,15 @@ blocked, both distribution options), `tests/PORTABLE_SECURITY.md`
 
 - Duplicate detection is exact-URL match only; trailing slashes, query
   order, and fragments are treated as distinct URLs.
-- Private/internal address exclusion is a heuristic on the literal
-  hostname/IP in the URL — it cannot see where DNS resolution or a redirect
-  actually lands.
+- Private/internal address exclusion runs at two layers: an initial
+  hostname/IP text check on the original URL and each redirect target,
+  **plus** DNS-resolution-level validation at dial time (`safeDialContext`
+  in `main.go`, portable utility only) — every address a hostname actually
+  resolves to is checked before connecting, closing the DNS-rebinding/
+  time-of-check-to-time-of-use gap a text-only check can't catch. If a
+  proxy is configured (`HTTP_PROXY`/`HTTPS_PROXY`), dialing defers to it
+  entirely for that host — see `main.go`'s `safeDialContext` comment for
+  the reasoning.
 - No CSV export.
 - "Open Selected for Manual Check" opens one tab per selection; the browser
   may throttle many simultaneous tab opens from one click.

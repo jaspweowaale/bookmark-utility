@@ -1,0 +1,32 @@
+# Builds local-only distribution packages for v0.1.0 public beta.
+# Does not publish, upload, or submit anything -- output stays in dist/.
+
+$ErrorActionPreference = 'Stop'
+Set-Location $PSScriptRoot
+
+$version = (Get-Content manifest.json | ConvertFrom-Json).version
+$dist = Join-Path $PSScriptRoot 'dist'
+if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
+New-Item -ItemType Directory -Path $dist | Out-Null
+
+# --- Extension package: trimmed zip, store-submission contents only ---
+$extDir = Join-Path $dist "extension-v$version"
+New-Item -ItemType Directory -Path $extDir | Out-Null
+Copy-Item manifest.json, popup.html, popup.js, LICENSE, PRIVACY_POLICY.md -Destination $extDir
+Copy-Item dashboard -Destination $extDir -Recurse
+Copy-Item src -Destination $extDir -Recurse
+Copy-Item icons -Destination $extDir -Recurse
+$extZip = Join-Path $dist "bookmark-utility-extension-v$version.zip"
+Compress-Archive -Path "$extDir\*" -DestinationPath $extZip
+
+# --- Portable package: rebuilt exe (self-contained via go:embed) + docs ---
+& (Join-Path $PSScriptRoot 'build-release.ps1')
+$portDir = Join-Path $dist "portable-v$version"
+New-Item -ItemType Directory -Path $portDir | Out-Null
+Copy-Item bookmarkutility.exe, LICENSE, PRIVACY_POLICY.md, README.md -Destination $portDir
+$portZip = Join-Path $dist "bookmark-utility-portable-v$version.zip"
+Compress-Archive -Path "$portDir\*" -DestinationPath $portZip
+
+Write-Output "Extension package: $extZip"
+Write-Output "Portable package : $portZip"
+Get-FileHash $extZip, $portZip -Algorithm SHA256 | Format-Table Path, Hash -AutoSize
