@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.1.2
+
+- **Added Status column click-to-sort, both distributions.** Clicking the
+  Status column heading sorts all rows alphabetically by displayed status
+  text: first click A→Z, second click Z→A, subsequent clicks keep
+  toggling direction. A small arrow next to the heading shows the active
+  direction. All other sorting, filters, scan results, manual checks,
+  selections, exclusions and export ordering are unaffected.
+- **Added folder branch management, both distributions.** The existing
+  folder tree now supports selecting an individual folder branch,
+  renaming it (working copy only — the original browser bookmarks are
+  never modified), and exporting just that selected branch as standard
+  bookmark HTML, including the folder itself, all nested folders and
+  bookmarks, and excluding everything outside the branch. Uses stable
+  folder identifiers (id/parentId), not folder names, so identically
+  named folders in different locations are never confused with each
+  other. Full export, cleaned export, manual exclusions, duplicate
+  handling and review safeguards are unaffected.
+- **Added native automatic light/dark mode, both distributions.** New
+  `prefers-color-scheme` CSS follows the system or browser's own
+  light/dark preference — not a forced color inversion — covering
+  backgrounds, tables, panels, dialogs, inputs, dropdowns, buttons,
+  status badges and the folder tree, in Simple, Advanced and Duplicates
+  views alike. Existing light-mode appearance and functionality are
+  unchanged.
+- **Fixed a rename-folder-row visibility defect** found while verifying
+  the above: `.rename-folder-row { display: flex }` and the HTML
+  `hidden` attribute are equal CSS specificity, and an author stylesheet
+  always wins a tie against the browser's own `[hidden] { display: none }`
+  rule — so the rename row stayed visible even when JS had set
+  `hidden = true`. Fixed with a more specific
+  `.rename-folder-row[hidden] { display: none; }` rule in both
+  stylesheets; verified hidden-by-default, shown on request, and hidden
+  again after Save or Cancel, in both light and dark mode.
+
 ## 0.1.1
 
 - **Fixed Stop Scan, which could appear to do nothing.** Two real bugs,

@@ -6,7 +6,7 @@
 // caller's own "About" button -- never shown automatically.
 import { DONATION_LINKS } from './donation.js';
 
-export const APP_VERSION = '0.1.1';
+export const APP_VERSION = '0.1.2';
 export const PUBLISHER = 'Holistic Data';
 export const WEBSITE_URL = 'https://holisticdata.com';
 export const LICENSE_NAME = 'MIT';
