@@ -90,6 +90,16 @@ let selectedFolderPath = null; // array of folder titles, or null for "all"
 let folderNodes = [];
 let collapsedFolderKeys = new Set(); // collapsed by default -- reseeded on every fresh import
 let editingEntryId = null; // id of the single row currently in edit mode, or null
+let statusSortDirection = null; // null | 'asc' | 'desc' -- table display order only, see renderResultsTable()
+
+// The exact text shown as the Status cell's main line in the current mode
+// (see renderResultsTable's status cell below) -- Status-column sorting
+// orders by this, not by the raw classification key, so it matches what the
+// user actually sees and re-sorts correctly if the mode is switched.
+function displayStatusText(result) {
+  if (uiMode === 'simple') return simpleStatus(result).label;
+  return result ? result.classification : 'untested';
+}
 
 function rebuildFolderTree() {
   folderNodes = foldertree.buildFolderTree(workingTree);
@@ -458,7 +468,19 @@ function appendUrlCell(td, url) {
 function renderResultsTable() {
   const tbody = el('resultsBody');
   tbody.textContent = '';
+  // Status-column sort is a display-only reorder of the already-filtered
+  // entries -- getFilteredEntries() itself is untouched, so every other
+  // consumer (exports, which read workingTree/originalImportedTree
+  // directly and never call this function; select-all-visible, which only
+  // needs the id set) keeps its existing order and behaviour regardless of
+  // whether the Status header has been clicked.
   const visibleEntries = getFilteredEntries();
+  if (statusSortDirection) {
+    visibleEntries.sort((a, b) => {
+      const cmp = displayStatusText(resultsByUrl[a.url] || null).localeCompare(displayStatusText(resultsByUrl[b.url] || null));
+      return statusSortDirection === 'asc' ? cmp : -cmp;
+    });
+  }
   // Header "select/deselect all visible" reflects only the currently-
   // filtered rows -- never touches a hidden row's selection.
   updateStampCheckboxState('selectAllVisible', visibleEntries.map((e) => e.id));
@@ -909,6 +931,18 @@ el('btnRetestFolder').addEventListener('click', async () => {
   // forceRetest so this genuinely retests a folder already tested before,
   // not just whatever in it is still untested.
   runScan(bookmarkEntries.filter(matchesFolder), { forceRetest: true });
+});
+
+function renderStatusSortArrow() {
+  el('statusSortArrow').textContent = statusSortDirection === 'asc' ? ' ▲' : statusSortDirection === 'desc' ? ' ▼' : '';
+}
+// First click sorts A-Z, second click Z-A, every click after that keeps
+// toggling -- a plain two-state flip, since null and 'desc' both go to
+// 'asc' next.
+el('statusHeader').addEventListener('click', () => {
+  statusSortDirection = statusSortDirection === 'asc' ? 'desc' : 'asc';
+  renderStatusSortArrow();
+  renderResultsTable();
 });
 
 el('btnExpandAllFolders').addEventListener('click', () => {

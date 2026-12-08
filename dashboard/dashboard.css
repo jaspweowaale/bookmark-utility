@@ -86,6 +86,8 @@ table { width: 100%; border-collapse: collapse; font-size: 12px; }
 th, td { border-bottom: 1px solid #eee; padding: 4px 6px; text-align: left; vertical-align: top; }
 th { background: #f7f7f7; position: sticky; top: 0; }
 td.url, td.title { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sortable-th { cursor: pointer; user-select: none; }
+.sort-arrow { margin-left: 4px; font-size: 10px; }
 
 .status-working { color: #0a7d2c; }
 .status-redirected { color: #8a6d00; }

@@ -38,6 +38,7 @@ let simpleDeadOnlyFilter = false;
 let folderNodes = [];
 let collapsedFolderKeys = new Set(); // collapsed by default -- reseeded to "all" on every fresh tree build
 let editingEntryId = null; // id of the single row currently in edit mode, or null
+let statusSortDirection = null; // null | 'asc' | 'desc' -- table display order only, see renderResultsTable()
 
 const el = (id) => document.getElementById(id);
 
@@ -246,6 +247,14 @@ function effectiveStatus(url) {
   return r ? r.classification : 'untested';
 }
 
+// The exact text shown as the Status cell's main line in the current mode
+// (see renderStatusCellContent) -- Status-column sorting orders by this,
+// not by the raw classification key, so it matches what the user actually
+// sees and re-sorts correctly if the mode is switched.
+function displayStatusText(result) {
+  return uiMode === 'simple' ? simpleStatus(result).label : STATUS_LABELS[result ? result.classification : 'untested'];
+}
+
 function getRows() {
   return bookmarkEntries.map((entry) => ({
     entry,
@@ -297,9 +306,24 @@ function appendUrlCell(td, url) {
 function renderResultsTable() {
   const tbody = el('resultsBody');
   tbody.textContent = '';
-  for (const row of getFilteredRows()) {
+  // Status-column sort is a display-only reorder of the already-filtered
+  // rows -- getFilteredRows() itself is untouched, so exportFiltered() (which
+  // calls it directly) and every other consumer keep their existing order
+  // and behaviour regardless of whether the Status header has been clicked.
+  const rows = getFilteredRows();
+  if (statusSortDirection) {
+    rows.sort((a, b) => {
+      const cmp = displayStatusText(a.result).localeCompare(displayStatusText(b.result));
+      return statusSortDirection === 'asc' ? cmp : -cmp;
+    });
+  }
+  for (const row of rows) {
     tbody.appendChild(buildRow(row));
   }
+}
+
+function renderStatusSortArrow() {
+  el('statusSortArrow').textContent = statusSortDirection === 'asc' ? ' ▲' : statusSortDirection === 'desc' ? ' ▼' : '';
 }
 
 function buildRow(row) {
@@ -948,6 +972,15 @@ function wireEvents() {
 
   el('statusFilter').addEventListener('change', (e) => {
     statusFilterSet = new Set([...e.target.selectedOptions].map((o) => o.value));
+    renderResultsTable();
+  });
+
+  // First click sorts A-Z, second click Z-A, every click after that keeps
+  // toggling -- a plain two-state flip, since null and 'desc' both go to
+  // 'asc' next.
+  el('statusHeader').addEventListener('click', () => {
+    statusSortDirection = statusSortDirection === 'asc' ? 'desc' : 'asc';
+    renderStatusSortArrow();
     renderResultsTable();
   });
 

@@ -130,6 +130,8 @@ th { background: #f7f7f7; font-weight: 600; }
 thead th { position: sticky; top: 0; z-index: 2; }
 th.col-select { white-space: nowrap; }
 td.url, td.title { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sortable-th { cursor: pointer; user-select: none; }
+.sort-arrow { margin-left: 4px; font-size: 10px; }
 
 /* Visually distinguishes a selected row, independent of (and layered on
    top of) the status-badge colors in that same row. Neutral blue, not
