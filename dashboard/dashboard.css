@@ -68,8 +68,11 @@ main { padding: 12px 16px; }
 
 .layout { display: flex; gap: 16px; }
 .folder-tree-wrap { width: 220px; flex-shrink: 0; }
-.folder-tree-controls { display: flex; gap: 6px; margin-bottom: 6px; }
+.folder-tree-controls { display: flex; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
 .folder-tree-controls button { font-size: 11px; padding: 3px 8px; }
+.rename-folder-row { display: flex; gap: 6px; margin-bottom: 6px; }
+.rename-folder-row input { flex: 1; min-width: 0; font-size: 12px; padding: 3px 6px; }
+.rename-folder-row button { font-size: 11px; padding: 3px 8px; }
 .folder-tree { max-height: 70vh; overflow: auto; border: 1px solid #ddd; padding: 6px; font-size: 12px; }
 .folder-tree div { cursor: pointer; padding: 2px 4px; white-space: nowrap; }
 .folder-tree div.selected { background: #dbeafe; }

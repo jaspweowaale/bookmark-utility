@@ -32,6 +32,15 @@
           <button type="button" id="btnExpandAllFolders">Expand All</button>
           <button type="button" id="btnCollapseAllFolders">Collapse All</button>
         </div>
+        <div class="folder-tree-controls">
+          <button type="button" id="btnRenameFolder" disabled>Rename Selected Folder</button>
+          <button type="button" id="btnExportFolderHtml" disabled>Export Selected Folder as HTML</button>
+        </div>
+        <div id="renameFolderRow" class="rename-folder-row" hidden>
+          <input type="text" id="renameFolderInput">
+          <button type="button" id="btnRenameFolderSave">Save</button>
+          <button type="button" id="btnRenameFolderCancel">Cancel</button>
+        </div>
         <div id="folderTree" class="folder-tree"></div>
       </aside>
       <div class="results-area">

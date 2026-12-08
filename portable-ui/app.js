@@ -86,7 +86,8 @@ let simpleDupOnlyFilter = false;
 let searchQuery = '';
 let scanStopRequested = false;
 let scanActive = false;
-let selectedFolderPath = null; // array of folder titles, or null for "all"
+let selectedFolder = null; // folder node {id, parentId, title, fullPath, children}, or null for "all" -- id is the stable identifier this is keyed by; title/path are never used for matching
+let selectedBranchFolderIds = null; // Set of folder ids in the selected folder's own branch (itself + every descendant folder), or null when nothing is selected; see recomputeSelectedBranchFolderIds()
 let folderNodes = [];
 let collapsedFolderKeys = new Set(); // collapsed by default -- reseeded on every fresh import
 let editingEntryId = null; // id of the single row currently in edit mode, or null
@@ -104,19 +105,23 @@ function displayStatusText(result) {
 function rebuildFolderTree() {
   folderNodes = foldertree.buildFolderTree(workingTree);
   collapsedFolderKeys = new Set(foldertree.allFolderKeys(folderNodes));
-  selectedFolderPath = null;
+  selectedFolder = null;
+  selectedBranchFolderIds = null;
 }
 
 function renderFolderTree() {
   foldertree.renderFolderTree(el('folderTree'), {
     nodes: folderNodes,
-    selectedPath: selectedFolderPath,
+    selectedId: selectedFolder ? selectedFolder.id : null,
     collapsedKeys: collapsedFolderKeys,
-    onSelect: (path) => {
-      selectedFolderPath = path;
+    onSelect: (node) => {
+      selectedFolder = node;
+      recomputeSelectedBranchFolderIds();
+      closeRenameFolderRow();
+      updateFolderActionButtons();
       // Clicking a folder's name both selects it AND expands it; the
       // arrow (onToggle below) only toggles expansion, never selection.
-      if (path) collapsedFolderKeys.delete(path.join(' '));
+      if (node) collapsedFolderKeys.delete(node.key);
       renderFolderTree();
       renderResultsTable();
     },
@@ -128,13 +133,69 @@ function renderFolderTree() {
   });
 }
 
+// Recomputes which folder ids count as "inside the current selection" --
+// the selected folder itself plus every descendant folder, by id, never
+// by name/path (so two folders sharing a title, anywhere, are never
+// conflated). Reused as-is for branch export (collectBranch returns the
+// full entries; this just keeps the folder-id subset for the cheap
+// per-row matchesFolder() check below).
+function recomputeSelectedBranchFolderIds() {
+  selectedBranchFolderIds = selectedFolder
+    ? new Set(foldertree.collectBranch(workingTree, selectedFolder.id).filter((e) => e.isFolder).map((e) => e.id))
+    : null;
+}
+
+function closeRenameFolderRow() {
+  el('renameFolderRow').hidden = true;
+}
+
+function updateFolderActionButtons() {
+  el('btnRenameFolder').disabled = !selectedFolder;
+  el('btnExportFolderHtml').disabled = !selectedFolder;
+}
+
 function matchesFolder(entry) {
-  if (!selectedFolderPath) return true;
-  if (!entry.path || entry.path.length < selectedFolderPath.length) return false;
-  for (let i = 0; i < selectedFolderPath.length; i++) {
-    if (entry.path[i] !== selectedFolderPath[i]) return false;
-  }
-  return true;
+  return !selectedFolder || selectedBranchFolderIds.has(entry.parentId);
+}
+
+// Renaming a folder changes only workingTree (and anything exported from
+// it afterward) -- originalImportedTree is never touched, so "Export
+// Original (All)" always reflects the untouched import, exactly like the
+// existing bookmark-edit feature's identity guarantees. Never mutates an
+// existing entry object in place: workingTree can still share object
+// references with originalImportedTree (a shallow copy at import time),
+// so every entry that changes gets a new object instead, same pattern
+// saveEdit()/deleteSelected() already use for the same reason.
+function renameSelectedFolder(newTitle) {
+  const title = newTitle.trim();
+  if (!selectedFolder || !title) return;
+  const idx = workingTree.findIndex((e) => e.isFolder && e.id === selectedFolder.id);
+  if (idx === -1) return; // selection no longer exists in the working collection
+  const renamedTree = workingTree.map((e) => (e.id === selectedFolder.id ? { ...e, title } : e));
+  workingTree = foldertree.recomputePaths(renamedTree);
+  bookmarkEntries = workingTree.filter((e) => !e.isFolder && e.url);
+  // Rebuilds the tree WITHOUT resetting collapse state (unlike
+  // rebuildFolderTree(), which deliberately collapses everything on a
+  // real tree change) -- a rename changes one node's title, not the
+  // user's navigation state.
+  folderNodes = foldertree.buildFolderTree(workingTree);
+  selectedFolder = { ...selectedFolder, title };
+  recomputeSelectedBranchFolderIds();
+  closeRenameFolderRow();
+  renderFolderTree();
+  renderResultsTable();
+}
+
+// Exports exactly the selected folder's own branch -- itself, every
+// nested folder (including empty ones), and every bookmark in any of
+// them -- as standard Netscape bookmark HTML. collectBranch walks
+// id/parentId links, so a folder elsewhere that happens to share a title
+// (or a whole path of titles) is never pulled in. Reads workingTree, so a
+// rename made via renameSelectedFolder() above is reflected.
+function exportSelectedFolderBranch() {
+  if (!selectedFolder) return;
+  const branch = foldertree.collectBranch(workingTree, selectedFolder.id);
+  downloadFile('bookmarks-folder.html', importexport.generateNetscapeHtml(branch), 'text/html');
 }
 
 // --- Selection + delete/undo workflow state, all in-memory only, never
@@ -371,6 +432,8 @@ async function handleImportFile(file) {
   lastDeletion = null;
   recomputeDuplicates();
   rebuildFolderTree();
+  closeRenameFolderRow();
+  updateFolderActionButtons();
   el('importSummary').textContent = `Imported ${bookmarkEntries.length} bookmark(s). Your original file was only read, never modified.`;
   el('step-scan').hidden = false;
   el('step-clean').hidden = false;
@@ -924,7 +987,7 @@ el('btnRetestSelected').addEventListener('click', () => {
   runScan(bookmarkEntries.filter((e) => selectedIds.has(e.id)), { forceRetest: true });
 });
 el('btnRetestFolder').addEventListener('click', async () => {
-  if (!selectedFolderPath) {
+  if (!selectedFolder) {
     el('progress').textContent = 'Select a folder in the tree first.';
     return;
   }
@@ -952,6 +1015,22 @@ el('btnExpandAllFolders').addEventListener('click', () => {
 el('btnCollapseAllFolders').addEventListener('click', () => {
   collapsedFolderKeys = new Set(foldertree.allFolderKeys(folderNodes));
   renderFolderTree();
+});
+
+el('btnRenameFolder').addEventListener('click', () => {
+  if (!selectedFolder) return;
+  el('renameFolderInput').value = selectedFolder.title;
+  el('renameFolderRow').hidden = false;
+  el('renameFolderInput').focus();
+});
+el('btnRenameFolderSave').addEventListener('click', () => {
+  renameSelectedFolder(el('renameFolderInput').value);
+});
+el('btnRenameFolderCancel').addEventListener('click', () => {
+  closeRenameFolderRow();
+});
+el('btnExportFolderHtml').addEventListener('click', () => {
+  exportSelectedFolderBranch();
 });
 
 el('selectAllVisible').addEventListener('change', (e) => {

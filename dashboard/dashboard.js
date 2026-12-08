@@ -25,7 +25,8 @@ let resultsByUrl = {};
 let manualVerificationByUrl = {};
 let duplicateGroups = [];
 let duplicateCountByUrl = new Map();
-let selectedFolderPath = null; // array of folder titles, or null for "all"
+let selectedFolder = null; // folder node {id, parentId, title, fullPath, children}, or null for "all" -- id is the stable identifier this is keyed by; title/path are never used for matching
+let selectedBranchFolderIds = null; // Set of folder ids in the selected folder's own branch (itself + every descendant folder), or null when nothing is selected; see recomputeSelectedBranchFolderIds()
 let selectedIds = new Set();
 let searchText = '';
 let statusFilterSet = new Set();
@@ -111,6 +112,7 @@ async function init() {
 
   applyMode();
   renderFolderTree();
+  updateFolderActionButtons();
   renderStatusFilterOptions();
   renderCounters();
   renderResultsTable();
@@ -174,7 +176,7 @@ function rebuildFolderTree() {
 function renderFolderTree() {
   foldertree.renderFolderTree(el('folderTree'), {
     nodes: folderNodes,
-    selectedPath: selectedFolderPath,
+    selectedId: selectedFolder ? selectedFolder.id : null,
     collapsedKeys: collapsedFolderKeys,
     onSelect: selectFolder,
     onToggle: (key) => {
@@ -185,24 +187,84 @@ function renderFolderTree() {
   });
 }
 
-function selectFolder(path) {
-  selectedFolderPath = path;
+// Recomputes which folder ids count as "inside the current selection" --
+// the selected folder itself plus every descendant folder, by id, never by
+// name/path (so two folders sharing a title, anywhere, are never
+// conflated). Reused as-is for branch export (collectBranch returns the
+// full entries, this just keeps the folder-id subset for the cheap
+// per-row matchesFolder() check below).
+function recomputeSelectedBranchFolderIds() {
+  selectedBranchFolderIds = selectedFolder
+    ? new Set(foldertree.collectBranch(flatEntries, selectedFolder.id).filter((e) => e.isFolder).map((e) => e.id))
+    : null;
+}
+
+function closeRenameFolderRow() {
+  el('renameFolderRow').hidden = true;
+}
+
+function updateFolderActionButtons() {
+  el('btnRenameFolder').disabled = !selectedFolder;
+  el('btnExportFolderHtml').disabled = !selectedFolder;
+}
+
+function selectFolder(node) {
+  selectedFolder = node;
+  recomputeSelectedBranchFolderIds();
+  closeRenameFolderRow();
+  updateFolderActionButtons();
   // Clicking a folder's name both selects it AND expands it (reveals its
   // own children) -- a separate action from the arrow, which only
   // toggles expansion without changing selection (see renderFolderTree's
-  // onToggle). "All folders" (path === null) has no key to expand.
-  if (path) collapsedFolderKeys.delete(path.join(' '));
+  // onToggle). "All folders" (node === null) has no key to expand.
+  if (node) collapsedFolderKeys.delete(node.key);
   renderFolderTree();
   renderResultsTable();
 }
 
 function matchesFolder(entry) {
-  if (!selectedFolderPath) return true;
-  if (entry.path.length < selectedFolderPath.length) return false;
-  for (let i = 0; i < selectedFolderPath.length; i++) {
-    if (entry.path[i] !== selectedFolderPath[i]) return false;
-  }
-  return true;
+  return !selectedFolder || selectedBranchFolderIds.has(entry.parentId);
+}
+
+// Renaming a folder changes only this in-memory snapshot and anything
+// exported from it afterward -- it is NEVER written to chrome.bookmarks
+// (no bk.updateTitle()/chrome.bookmarks.update() call anywhere in this
+// function), so the real browser folder is untouched.
+function renameSelectedFolder(newTitle) {
+  const title = newTitle.trim();
+  if (!selectedFolder || !title) return;
+  const folder = flatEntries.find((e) => e.isFolder && e.id === selectedFolder.id);
+  if (!folder) return;
+  folder.title = title;
+  // Refreshes every entry's cached ancestor-title `.path` (used only for
+  // the Folder column's display text) so descendants of the renamed
+  // folder stop showing its old name. Returns a new array of new
+  // objects; nothing here touches chrome.bookmarks.
+  flatEntries = foldertree.recomputePaths(flatEntries);
+  bookmarkEntries = flatEntries.filter((e) => !e.isFolder && e.url);
+  // Rebuilds the tree WITHOUT resetting collapse state (unlike
+  // rebuildFolderTree(), which deliberately collapses everything on a
+  // real tree change) -- a rename changes one node's title, not the
+  // user's navigation state.
+  folderNodes = foldertree.buildFolderTree(flatEntries);
+  selectedFolder = { ...selectedFolder, title };
+  recomputeSelectedBranchFolderIds();
+  closeRenameFolderRow();
+  renderFolderTree();
+  renderResultsTable();
+}
+
+// Exports exactly the selected folder's own branch -- itself, every
+// nested folder (including empty ones), and every bookmark in any of
+// them -- as standard Netscape bookmark HTML. collectBranch walks
+// id/parentId links, so a folder elsewhere that happens to share a title
+// (or a whole path of titles) is never pulled in. Reads the live
+// flatEntries snapshot, so a rename made via renameSelectedFolder() above
+// is reflected; nothing here touches chrome.bookmarks.
+function exportSelectedFolderBranch() {
+  if (!selectedFolder) return;
+  const branch = foldertree.collectBranch(flatEntries, selectedFolder.id);
+  downloadFile('bookmarks-folder.html', importexport.generateNetscapeHtml(branch), 'text/html');
 }
 
 /* ---------------- Counters / filters ---------------- */
@@ -936,6 +998,7 @@ async function reloadBookmarksTree() {
   flatEntries = bk.flatten(tree);
   bookmarkEntries = flatEntries.filter((e) => !e.isFolder && e.url);
   rebuildFolderTree();
+  recomputeSelectedBranchFolderIds();
   recomputeDuplicates();
   renderFolderTree();
   renderCounters();
@@ -993,6 +1056,22 @@ function wireEvents() {
     renderFolderTree();
   });
 
+  el('btnRenameFolder').addEventListener('click', () => {
+    if (!selectedFolder) return;
+    el('renameFolderInput').value = selectedFolder.title;
+    el('renameFolderRow').hidden = false;
+    el('renameFolderInput').focus();
+  });
+  el('btnRenameFolderSave').addEventListener('click', () => {
+    renameSelectedFolder(el('renameFolderInput').value);
+  });
+  el('btnRenameFolderCancel').addEventListener('click', () => {
+    closeRenameFolderRow();
+  });
+  el('btnExportFolderHtml').addEventListener('click', () => {
+    exportSelectedFolderBranch();
+  });
+
   el('selectAll').addEventListener('change', (e) => {
     const ids = getFilteredRows().map((r) => r.entry.id);
     if (e.target.checked) ids.forEach((id) => selectedIds.add(id));
@@ -1023,7 +1102,7 @@ function wireEvents() {
     stopRequested = true;
   });
   el('btnTestFolder').addEventListener('click', async () => {
-    if (!selectedFolderPath) {
+    if (!selectedFolder) {
       await showAlert('Select a folder in the tree first.');
       return;
     }

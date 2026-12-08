@@ -98,8 +98,11 @@ h3 { font-size: 12px; margin: 0 0 6px; }
    keeps both ends of the workflow reachable regardless of collection size. */
 .layout { display: flex; gap: 16px; align-items: flex-start; }
 .folder-tree-wrap { width: 220px; flex-shrink: 0; }
-.folder-tree-controls { display: flex; gap: 6px; margin-bottom: 6px; }
+.folder-tree-controls { display: flex; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
 .folder-tree-controls button { font-size: 11px; padding: 3px 8px; }
+.rename-folder-row { display: flex; gap: 6px; margin-bottom: 6px; }
+.rename-folder-row input { flex: 1; min-width: 0; font-size: 12px; padding: 3px 6px; }
+.rename-folder-row button { font-size: 11px; padding: 3px 8px; }
 .folder-tree { max-height: 60vh; overflow: auto; border: 1px solid #eee; border-radius: 4px; padding: 6px; font-size: 12px; background: #fff; }
 .folder-retest-btn { margin-top: 6px; width: 100%; font-size: 12px; }
 .folder-tree div { cursor: pointer; padding: 2px 4px; white-space: nowrap; border-radius: 3px; }
