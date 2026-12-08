@@ -1,5 +1,9 @@
 * { box-sizing: border-box; }
-body { font: 13px/1.4 system-ui, -apple-system, sans-serif; margin: 0; color: #1a1a1a; background: #f3f4f6; }
+/* Lets the browser render native widgets (checkboxes, selects, scrollbars)
+   in the matching theme -- not the same thing as forced content-inversion
+   dark mode, which ignores what the page itself declares. Has no visual
+   effect in light mode (light is already the default assumption below). */
+body { font: 13px/1.4 system-ui, -apple-system, sans-serif; margin: 0; color: #1a1a1a; background: #f3f4f6; color-scheme: light dark; }
 header { padding: 10px 16px; border-bottom: 1px solid #ddd; display: flex; align-items: center; gap: 20px; background: #fff; }
 header h1 { font-size: 16px; margin: 0; flex: 1; }
 .exit-btn { padding: 6px 12px; cursor: pointer; }
@@ -203,3 +207,61 @@ button:disabled { cursor: default; opacity: .55; }
 
 body[data-mode="simple"] .advanced-only { display: none !important; }
 body[data-mode="advanced"] .simple-only { display: none !important; }
+
+/* ---------------- Dark mode ----------------
+   Only elements with an explicit light-mode background/border/color need an
+   override here -- anything left to native rendering (checkboxes, selects,
+   scrollbars) already follows the `color-scheme: light dark` declared on
+   body above, with no CSS needed. Light mode above is completely unchanged
+   by this block. */
+@media (prefers-color-scheme: dark) {
+  body { background: #15171a; color: #e8e8e8; }
+  header { background: #1e2124; border-bottom-color: #3a3d41; }
+  .donation-footer, .donation-footer a { color: #9aa0a6; }
+
+  .about-dialog { background: #1e2124; color: #e8e8e8; }
+  .about-content p { color: #b0b6bb; }
+  .about-version { color: #9aa0a6 !important; }
+
+  .workflow-step { background: #1e2124; border-color: #3a3d41; }
+  h2 { border-bottom-color: #2a2d30; }
+
+  .counters { background: #1e2124; border-color: #2a2d30; }
+  .counters .stat-label { color: #9aa0a6; }
+
+  .scan-defaults-note, .progress, .selection-note, .count-badge { color: #9aa0a6; }
+
+  .action-bar { background: #1c2733; border-color: #2d3a47; }
+  .action-bar #selectedCount { color: #e8e8e8; }
+
+  .folder-tree { border-color: #2a2d30; background: #1e2124; }
+  .folder-tree div.selected { background: #1f3a5f; }
+
+  .results-scroll { border-color: #2a2d30; }
+
+  th, td { border-bottom-color: #2a2d30; }
+  th { background: #1e2124; }
+  a { color: #8ab4f8; }
+
+  tr.row-selected { background: #1f3a5f; }
+  tr.row-selected:hover { background: #284a78; }
+  tr.row-dead { background: #3a1f22; }
+  tr.row-dead:hover { background: #4a262a; }
+
+  .cell-status > div:first-child { background: #2a2d30; color: #b0b6bb; }
+  .status-working > div:first-child { background: #163a22; color: #4ade80; }
+  .status-redirected > div:first-child { background: #3a300f; color: #f5c445; }
+  .status-not-found > div:first-child, .status-gone > div:first-child { background: #3a1f22; color: #ff6b81; }
+  .status-other-error > div:first-child { background: #3a2710; color: #ffb066; }
+  .status-connection-failed > div:first-child { background: #2a2d30; color: #b0b6bb; }
+  .status-skipped > div:first-child, .status-untested > div:first-child { background: #2a2d30; color: #9aa0a6; }
+  .cell-status .explain { color: #9aa0a6; }
+
+  button { background: #2a2d30; border-color: #3a3d41; color: #e8e8e8; }
+  button:hover:not(:disabled) { background: #33373b; }
+
+  #duplicatesList .group { border-color: #3a3d41; }
+
+  .review-summary { background: #1e2124; border-color: #2a2d30; }
+  .review-summary dt { color: #9aa0a6; }
+}
