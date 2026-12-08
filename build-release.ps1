@@ -22,6 +22,16 @@ $env:CGO_ENABLED = '0'
 $goBin = Join-Path $env:USERPROFILE 'GoPortable\go\bin\go.exe'
 
 Set-Location $PSScriptRoot
+
+# Windows executable icon: regenerates rsrc_windows_amd64.syso from
+# icons/bookmarkutility.ico via go-winres (pinned version, not @latest,
+# so the resource is reproducible) before each build. `go run module@version`
+# does not touch this module's go.mod/go.sum. --manifest none: icon only,
+# no embedded application manifest. Go's linker picks up the .syso
+# automatically because of its filename suffix -- no extra build flags.
+& $goBin run github.com/tc-hib/go-winres@v0.3.3 simply --icon icons\bookmarkutility.ico --arch amd64 --manifest none
+if ($LASTEXITCODE -ne 0) { throw "icon resource generation failed" }
+
 & $goBin build -ldflags="-s -w" -trimpath -o bookmarkutility.exe .
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 

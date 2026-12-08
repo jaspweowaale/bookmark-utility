@@ -17,6 +17,10 @@ Thumbs.db
 /bookmark-utility-data/
 /go.sum
 
+# Windows icon resource, regenerated from icons/bookmarkutility.ico by
+# go-winres on every build-release.ps1 / build-dev.ps1 run — not committed.
+/rsrc_windows_amd64.syso
+
 # Local-only packaging output (package-release.ps1) — built artifacts,
 # never committed; nothing here implies anything has been published.
 /dist/
