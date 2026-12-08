@@ -21,7 +21,12 @@ New-Item -ItemType Directory -Path $extDir | Out-Null
 Copy-Item manifest.json, popup.html, popup.js, LICENSE, PRIVACY_POLICY.md -Destination $extDir
 Copy-Item dashboard -Destination $extDir -Recurse
 Copy-Item src -Destination $extDir -Recurse
-Copy-Item icons -Destination $extDir -Recurse
+# Only the three manifest-referenced extension icons -- not the whole icons/
+# folder, which also holds the portable exe's .ico and unrelated dev/source
+# assets (an icon pack zip, a raw working PNG) that don't belong in the
+# store-submission zip and previously got swept in by a blanket folder copy.
+New-Item -ItemType Directory -Path (Join-Path $extDir 'icons') -Force | Out-Null
+Copy-Item icons\icon16.png, icons\icon48.png, icons\icon128.png -Destination (Join-Path $extDir 'icons')
 $extZip = Join-Path $dist "bookmark-utility-extension-v$version.zip"
 Compress-Archive -Path "$extDir\*" -DestinationPath $extZip
 
