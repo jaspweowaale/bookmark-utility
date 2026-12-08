@@ -91,12 +91,34 @@ let selectedBranchFolderIds = null; // Set of folder ids in the selected folder'
 let folderNodes = [];
 let collapsedFolderKeys = new Set(); // collapsed by default -- reseeded on every fresh import
 let editingEntryId = null; // id of the single row currently in edit mode, or null
-let statusSortDirection = null; // null | 'asc' | 'desc' -- table display order only, see renderResultsTable()
+let sortColumn = null; // null | 'title' | 'folder' | 'url' | 'status' | 'manual'
+let sortDirection = null; // null | 'asc' | 'desc' -- table display order only, see renderResultsTable()
 
 // The exact text shown as the Status cell's main line in the current mode
 // (see renderResultsTable's status cell below) -- Status-column sorting
 // orders by this, not by the raw classification key, so it matches what the
 // user actually sees and re-sorts correctly if the mode is switched.
+const MANUAL_LABELS = { unverified: 'Unverified', ok: 'OK', broken: 'Broken' };
+
+// Mirrors the label shown in the Manual <select>, so sorting matches what
+// the user sees there, same reasoning as displayStatusText() below.
+function displayManualText(manual) {
+  return MANUAL_LABELS[manual ? manual.state : 'unverified'];
+}
+
+// Text shown in each sortable column, keyed the same way as sortColumn, so
+// the single comparator below can order by whichever header was clicked.
+function sortKeyFor(column, entry) {
+  switch (column) {
+    case 'title': return entry.title;
+    case 'folder': return entry.path && entry.path.length ? entry.path.join(' / ') : '(root)';
+    case 'url': return entry.url;
+    case 'status': return displayStatusText(resultsByUrl[entry.url] || null);
+    case 'manual': return displayManualText(manualVerificationByUrl[entry.url] || null);
+    default: return '';
+  }
+}
+
 function displayStatusText(result) {
   if (uiMode === 'simple') return simpleStatus(result).label;
   return result ? result.classification : 'untested';
@@ -531,17 +553,17 @@ function appendUrlCell(td, url) {
 function renderResultsTable() {
   const tbody = el('resultsBody');
   tbody.textContent = '';
-  // Status-column sort is a display-only reorder of the already-filtered
-  // entries -- getFilteredEntries() itself is untouched, so every other
-  // consumer (exports, which read workingTree/originalImportedTree
-  // directly and never call this function; select-all-visible, which only
-  // needs the id set) keeps its existing order and behaviour regardless of
-  // whether the Status header has been clicked.
+  // Column sort is a display-only reorder of the already-filtered entries
+  // -- getFilteredEntries() itself is untouched, so every other consumer
+  // (exports, which read workingTree/originalImportedTree directly and
+  // never call this function; select-all-visible, which only needs the id
+  // set) keeps its existing order and behaviour regardless of
+  // whether a sortable header has been clicked.
   const visibleEntries = getFilteredEntries();
-  if (statusSortDirection) {
+  if (sortColumn) {
     visibleEntries.sort((a, b) => {
-      const cmp = displayStatusText(resultsByUrl[a.url] || null).localeCompare(displayStatusText(resultsByUrl[b.url] || null));
-      return statusSortDirection === 'asc' ? cmp : -cmp;
+      const cmp = sortKeyFor(sortColumn, a).toLowerCase().localeCompare(sortKeyFor(sortColumn, b).toLowerCase());
+      return sortDirection === 'asc' ? cmp : -cmp;
     });
   }
   // Header "select/deselect all visible" reflects only the currently-
@@ -996,17 +1018,22 @@ el('btnRetestFolder').addEventListener('click', async () => {
   runScan(bookmarkEntries.filter(matchesFolder), { forceRetest: true });
 });
 
-function renderStatusSortArrow() {
-  el('statusSortArrow').textContent = statusSortDirection === 'asc' ? ' ▲' : statusSortDirection === 'desc' ? ' ▼' : '';
+function renderSortArrows() {
+  for (const col of ['title', 'folder', 'url', 'status', 'manual']) {
+    el(`${col}SortArrow`).textContent = sortColumn === col ? (sortDirection === 'asc' ? ' ▲' : ' ▼') : '';
+  }
 }
-// First click sorts A-Z, second click Z-A, every click after that keeps
-// toggling -- a plain two-state flip, since null and 'desc' both go to
-// 'asc' next.
-el('statusHeader').addEventListener('click', () => {
-  statusSortDirection = statusSortDirection === 'asc' ? 'desc' : 'asc';
-  renderStatusSortArrow();
-  renderResultsTable();
-});
+// First click on a header sorts A-Z; clicking the same header again flips
+// to Z-A, and keeps toggling on every click after that. Clicking a
+// different header switches to sorting by it, starting at A-Z.
+for (const col of ['title', 'folder', 'url', 'status', 'manual']) {
+  el(`${col}Header`).addEventListener('click', () => {
+    sortDirection = sortColumn === col && sortDirection === 'asc' ? 'desc' : 'asc';
+    sortColumn = col;
+    renderSortArrows();
+    renderResultsTable();
+  });
+}
 
 el('btnExpandAllFolders').addEventListener('click', () => {
   collapsedFolderKeys.clear();

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.3
+
+- **Extended click-to-sort to every data column, both distributions.**
+  Title, Folder, URL, Status and Manual check headers are now all
+  clickable, same toggle behaviour already shipped for Status in 0.1.2
+  (first click A→Z, second click Z→A, keeps toggling, arrow indicator
+  shows the active column and direction; switching to a different header
+  starts it at A→Z). All sorting is case-insensitive text sorting on the
+  displayed cell text, and remains a display-only reorder — filters,
+  selections, manual overrides, folder hierarchy and export ordering are
+  all unaffected. Action-only columns (checkbox, Retest, Edit, and the
+  advanced-only HTTP/Method/Time/Tested/Dup? columns) are unchanged.
+
 ## 0.1.2
 
 - **Added Status column click-to-sort, both distributions.** Clicking the

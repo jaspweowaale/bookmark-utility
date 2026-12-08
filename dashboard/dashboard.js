@@ -39,7 +39,8 @@ let simpleDeadOnlyFilter = false;
 let folderNodes = [];
 let collapsedFolderKeys = new Set(); // collapsed by default -- reseeded to "all" on every fresh tree build
 let editingEntryId = null; // id of the single row currently in edit mode, or null
-let statusSortDirection = null; // null | 'asc' | 'desc' -- table display order only, see renderResultsTable()
+let sortColumn = null; // null | 'title' | 'folder' | 'url' | 'status' | 'manual'
+let sortDirection = null; // null | 'asc' | 'desc' -- table display order only, see renderResultsTable()
 
 const el = (id) => document.getElementById(id);
 
@@ -317,6 +318,27 @@ function displayStatusText(result) {
   return uiMode === 'simple' ? simpleStatus(result).label : STATUS_LABELS[result ? result.classification : 'untested'];
 }
 
+const MANUAL_LABELS = { unverified: 'Unverified', ok: 'OK', broken: 'Broken' };
+
+// Mirrors the label shown in the Manual check <select>, so sorting matches
+// what the user sees there, same reasoning as displayStatusText() above.
+function displayManualText(manual) {
+  return MANUAL_LABELS[manual ? manual.state : 'unverified'];
+}
+
+// Text shown in each sortable column, keyed the same way as sortColumn, so
+// the single comparator below can order by whichever header was clicked.
+function sortKeyFor(column, row) {
+  switch (column) {
+    case 'title': return row.entry.title;
+    case 'folder': return bk.folderPathString(row.entry);
+    case 'url': return row.entry.url;
+    case 'status': return displayStatusText(row.result);
+    case 'manual': return displayManualText(row.manual);
+    default: return '';
+  }
+}
+
 function getRows() {
   return bookmarkEntries.map((entry) => ({
     entry,
@@ -368,15 +390,15 @@ function appendUrlCell(td, url) {
 function renderResultsTable() {
   const tbody = el('resultsBody');
   tbody.textContent = '';
-  // Status-column sort is a display-only reorder of the already-filtered
-  // rows -- getFilteredRows() itself is untouched, so exportFiltered() (which
-  // calls it directly) and every other consumer keep their existing order
-  // and behaviour regardless of whether the Status header has been clicked.
+  // Column sort is a display-only reorder of the already-filtered rows --
+  // getFilteredRows() itself is untouched, so exportFiltered() (which calls
+  // it directly) and every other consumer keep their existing order and
+  // behaviour regardless of whether a sortable header has been clicked.
   const rows = getFilteredRows();
-  if (statusSortDirection) {
+  if (sortColumn) {
     rows.sort((a, b) => {
-      const cmp = displayStatusText(a.result).localeCompare(displayStatusText(b.result));
-      return statusSortDirection === 'asc' ? cmp : -cmp;
+      const cmp = sortKeyFor(sortColumn, a).toLowerCase().localeCompare(sortKeyFor(sortColumn, b).toLowerCase());
+      return sortDirection === 'asc' ? cmp : -cmp;
     });
   }
   for (const row of rows) {
@@ -384,8 +406,10 @@ function renderResultsTable() {
   }
 }
 
-function renderStatusSortArrow() {
-  el('statusSortArrow').textContent = statusSortDirection === 'asc' ? ' ▲' : statusSortDirection === 'desc' ? ' ▼' : '';
+function renderSortArrows() {
+  for (const col of ['title', 'folder', 'url', 'status', 'manual']) {
+    el(`${col}SortArrow`).textContent = sortColumn === col ? (sortDirection === 'asc' ? ' ▲' : ' ▼') : '';
+  }
 }
 
 function buildRow(row) {
@@ -1038,14 +1062,17 @@ function wireEvents() {
     renderResultsTable();
   });
 
-  // First click sorts A-Z, second click Z-A, every click after that keeps
-  // toggling -- a plain two-state flip, since null and 'desc' both go to
-  // 'asc' next.
-  el('statusHeader').addEventListener('click', () => {
-    statusSortDirection = statusSortDirection === 'asc' ? 'desc' : 'asc';
-    renderStatusSortArrow();
-    renderResultsTable();
-  });
+  // First click on a header sorts A-Z; clicking the same header again
+  // flips to Z-A, and keeps toggling on every click after that. Clicking a
+  // different header switches to sorting by it, starting at A-Z.
+  for (const col of ['title', 'folder', 'url', 'status', 'manual']) {
+    el(`${col}Header`).addEventListener('click', () => {
+      sortDirection = sortColumn === col && sortDirection === 'asc' ? 'desc' : 'asc';
+      sortColumn = col;
+      renderSortArrows();
+      renderResultsTable();
+    });
+  }
 
   el('btnExpandAllFolders').addEventListener('click', () => {
     collapsedFolderKeys.clear();
