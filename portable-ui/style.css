@@ -105,6 +105,14 @@ h3 { font-size: 12px; margin: 0 0 6px; }
 .folder-tree-controls { display: flex; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
 .folder-tree-controls button { font-size: 11px; padding: 3px 8px; }
 .rename-folder-row { display: flex; gap: 6px; margin-bottom: 6px; }
+/* Without this, the row never actually hides: `[hidden]` and the plain
+   class selector above are equal specificity, and an author stylesheet's
+   `display` always beats the browser's own `[hidden] { display: none }`
+   UA rule at a tie -- so `.rename-folder-row { display: flex }` silently
+   overrode `hidden`, leaving the row visible (usually with an empty
+   input) even when JS had set `hidden = true`. This selector is more
+   specific than both, so it wins regardless of rule order. */
+.rename-folder-row[hidden] { display: none; }
 .rename-folder-row input { flex: 1; min-width: 0; font-size: 12px; padding: 3px 6px; }
 .rename-folder-row button { font-size: 11px; padding: 3px 8px; }
 .folder-tree { max-height: 60vh; overflow: auto; border: 1px solid #eee; border-radius: 4px; padding: 6px; font-size: 12px; background: #fff; }
