@@ -146,7 +146,13 @@ thead th { position: sticky; top: 0; z-index: 2; }
 th.col-select { white-space: nowrap; }
 td.url, td.title { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sortable-th { cursor: pointer; user-select: none; }
-.sort-arrow { margin-left: 4px; font-size: 10px; }
+/* Arrows are always both present (never swapped in/out of the DOM) so a
+   header's rendered width never changes between unsorted/asc/desc -- only
+   which arrow is highlighted via aria-sort changes. */
+.sort-arrow { display: inline-flex; flex-direction: column; vertical-align: middle; margin-left: 4px; line-height: 0.7; }
+.sort-arrow .arrow-up, .sort-arrow .arrow-down { font-size: 8px; color: #b5b5b5; }
+.sortable-th[aria-sort="ascending"] .arrow-up { color: #1a1a1a; }
+.sortable-th[aria-sort="descending"] .arrow-down { color: #1a1a1a; }
 
 /* Visually distinguishes a selected row, independent of (and layered on
    top of) the status-badge colors in that same row. Neutral blue, not
@@ -249,6 +255,9 @@ body[data-mode="advanced"] .simple-only { display: none !important; }
 
   th, td { border-bottom-color: #2a2d30; }
   th { background: #1e2124; }
+  .sort-arrow .arrow-up, .sort-arrow .arrow-down { color: #5a5d61; }
+  .sortable-th[aria-sort="ascending"] .arrow-up { color: #e8e8e8; }
+  .sortable-th[aria-sort="descending"] .arrow-down { color: #e8e8e8; }
   a { color: #8ab4f8; }
 
   tr.row-selected { background: #1f3a5f; }

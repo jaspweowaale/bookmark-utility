@@ -407,8 +407,12 @@ function renderResultsTable() {
 }
 
 function renderSortArrows() {
+  // Arrows themselves are static markup (always both present); only the
+  // header's aria-sort attribute changes, and CSS does the highlighting
+  // off that -- this is also the accessible sort-state signal for AT.
   for (const col of ['title', 'folder', 'url', 'status', 'manual']) {
-    el(`${col}SortArrow`).textContent = sortColumn === col ? (sortDirection === 'asc' ? ' ▲' : ' ▼') : '';
+    const ariaSort = sortColumn === col ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none';
+    el(`${col}Header`).setAttribute('aria-sort', ariaSort);
   }
 }
 

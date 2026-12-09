@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.4
+
+- **Improved sortable column indicators, both distributions.** Every
+  sortable heading (Title, Folder, URL, Status, Manual check) now shows
+  small, permanently-visible stacked ▲▼ arrows instead of swapping a
+  single arrow in and out. Inactive columns show both arrows muted grey;
+  the active column highlights only the arrow matching its current
+  direction. Arrows are static markup, so header width and position never
+  shift between states. Sort state is now also exposed via `aria-sort`
+  on each header (`none`/`ascending`/`descending`) for assistive
+  technology. Sorting behaviour, column names and all other functionality
+  are unchanged.
+
 ## 0.1.3
 
 - **Extended click-to-sort to every data column, both distributions.**

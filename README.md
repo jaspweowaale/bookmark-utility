@@ -8,10 +8,10 @@ telemetry, analytics, or third-party services beyond the single optional
 donation link in the UI footer. Nothing is modified until you explicitly
 ask it to.
 
-**Status: unpublished, not released anywhere** (no store, no public
-GitHub, no website deploy) — local development only. See
-`HANDOVER_20261203.md` for the current, complete project state; this
-README covers usage, not status.
+**Status: published.** Source is public on GitHub, the portable build and
+extension package are available from the Holistic Data website, and the
+Chrome Web Store listing is live/under review. This README covers usage,
+not full release status — see `CHANGELOG.md` for the version history.
 
 ## Two ways to run this
 
