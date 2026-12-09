@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Bookmark Utility",
-  "version": "0.1.4",
-  "description": "By Holistic Data. Finds duplicate bookmarks and dead links (404/410). Fully local, no telemetry, no external services.",
+  "version": "0.1.5",
+  "default_locale": "en",
+  "description": "__MSG_appDesc__",
   "permissions": ["bookmarks"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "action": {

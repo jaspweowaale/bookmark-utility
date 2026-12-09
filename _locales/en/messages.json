@@ -1,0 +1,6 @@
+{
+  "appDesc": {
+    "message": "By Holistic Data. Finds duplicate bookmarks and dead links (404/410). Fully local, no telemetry, no external services.",
+    "description": "Extension description shown in chrome://extensions and the Chrome Web Store listing."
+  }
+}

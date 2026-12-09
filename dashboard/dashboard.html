@@ -9,18 +9,23 @@
 <header>
   <h1>Bookmark Utility</h1>
   <div id="counters" class="counters"></div>
-  <button id="btnAbout" class="about-btn" type="button">About</button>
+  <select id="languageSelect" class="lang-select">
+    <option value="system" data-i18n="systemLanguage">System default</option>
+    <option value="en">English</option>
+    <option value="vi">Tiếng Việt</option>
+  </select>
+  <button id="btnAbout" class="about-btn" type="button" data-i18n="about">About</button>
   <button id="modeToggle" class="mode-toggle"></button>
 </header>
 
 <nav class="tabs">
-  <button class="tab-btn active" data-tab="results">Results</button>
-  <button class="tab-btn advanced-only" data-tab="duplicates">Duplicates</button>
-  <button class="tab-btn advanced-only" data-tab="importexport">Import / Export</button>
-  <button class="tab-btn" data-tab="backups">Backups &amp; Settings</button>
+  <button class="tab-btn active" data-tab="results" data-i18n="results">Results</button>
+  <button class="tab-btn advanced-only" data-tab="duplicates" data-i18n="duplicates">Duplicates</button>
+  <button class="tab-btn advanced-only" data-tab="importexport" data-i18n="importExport">Import / Export</button>
+  <button class="tab-btn" data-tab="backups" data-i18n="backupsSettings">Backups &amp; Settings</button>
 </nav>
 
-<div id="liveNotice" class="notice" hidden>
+<div id="liveNotice" class="notice" hidden data-i18n="liveNotice">
   Testing is running. Keep this tab open — testing stops if it's closed, but completed results are saved, so reopening and resuming will not re-test URLs already done.
 </div>
 
@@ -29,61 +34,61 @@
     <div class="layout">
       <aside class="folder-tree-wrap">
         <div class="folder-tree-controls">
-          <button type="button" id="btnExpandAllFolders">Expand All</button>
-          <button type="button" id="btnCollapseAllFolders">Collapse All</button>
+          <button type="button" id="btnExpandAllFolders" data-i18n="expand">Expand All</button>
+          <button type="button" id="btnCollapseAllFolders" data-i18n="collapse">Collapse All</button>
         </div>
         <div class="folder-tree-controls">
-          <button type="button" id="btnRenameFolder" disabled>Rename Selected Folder</button>
-          <button type="button" id="btnExportFolderHtml" disabled>Export Selected Folder as HTML</button>
+          <button type="button" id="btnRenameFolder" disabled data-i18n="renameFolder">Rename Selected Folder</button>
+          <button type="button" id="btnExportFolderHtml" disabled data-i18n="exportFolder">Export Selected Folder as HTML</button>
         </div>
         <div id="renameFolderRow" class="rename-folder-row" hidden>
           <input type="text" id="renameFolderInput">
-          <button type="button" id="btnRenameFolderSave">Save</button>
-          <button type="button" id="btnRenameFolderCancel">Cancel</button>
+          <button type="button" id="btnRenameFolderSave" data-i18n="save">Save</button>
+          <button type="button" id="btnRenameFolderCancel" data-i18n="cancel">Cancel</button>
         </div>
         <div id="folderTree" class="folder-tree"></div>
       </aside>
       <div class="results-area">
         <div class="toolbar">
-          <input id="search" type="search" placeholder="Search title or URL">
+          <input id="search" type="search" placeholder="Search title or URL" data-i18n-placeholder="search">
           <select id="statusFilter" multiple size="1" class="advanced-only"></select>
-          <label class="simple-only"><input type="checkbox" id="simpleDeadOnlyFilter"> Show dead links only</label>
-          <button id="btnTestAll">Test All</button>
-          <button id="btnStopScan" hidden>Stop Scan</button>
-          <button id="btnTestFolder">Test Selected Folder</button>
-          <button id="btnTestSelected">Retest Selected</button>
-          <button id="btnRetestFailed" class="advanced-only">Retest Failed</button>
-          <button id="btnOpenSelected" class="advanced-only">Open Selected for Manual Check</button>
-          <button id="btnFlagSelected" class="advanced-only">Flag Confirmed-Broken Selected</button>
-          <button id="btnUnflagSelected" class="advanced-only">Unflag Selected</button>
+          <label class="simple-only"><input type="checkbox" id="simpleDeadOnlyFilter"> <span data-i18n="deadOnly">Show dead links only</span></label>
+          <button id="btnTestAll" data-i18n="testAll">Test All</button>
+          <button id="btnStopScan" hidden data-i18n="stop">Stop Scan</button>
+          <button id="btnTestFolder" data-i18n="testFolder">Test Selected Folder</button>
+          <button id="btnTestSelected" data-i18n="retestSelected">Retest Selected</button>
+          <button id="btnRetestFailed" class="advanced-only" data-i18n="retestFailed">Retest Failed</button>
+          <button id="btnOpenSelected" class="advanced-only" data-i18n="openSelected">Open Selected for Manual Check</button>
+          <button id="btnFlagSelected" class="advanced-only" data-i18n="flagSelected">Flag Confirmed-Broken Selected</button>
+          <button id="btnUnflagSelected" class="advanced-only" data-i18n="unflagSelected">Unflag Selected</button>
           <span id="progress" class="progress"></span>
         </div>
         <div class="toolbar selection-bar">
           <span id="selectedCount">0 selected</span>
-          <button id="btnSelectAllVisible">Select All Visible</button>
-          <button id="btnSelectConfirmedDead">Select Confirmed Dead</button>
-          <button id="btnDeselectAll">Deselect All</button>
-          <button id="btnRemoveSelected" class="btn-danger">Remove Selected</button>
+          <button id="btnSelectAllVisible" data-i18n="selectVisible">Select All Visible</button>
+          <button id="btnSelectConfirmedDead" data-i18n="selectDead">Select Confirmed Dead</button>
+          <button id="btnDeselectAll" data-i18n="deselect">Deselect All</button>
+          <button id="btnRemoveSelected" class="btn-danger" data-i18n="removeSelected">Remove Selected</button>
         </div>
-        <p class="selection-note">Selecting never changes anything by itself — only "Remove Selected"
+        <p class="selection-note" data-i18n="extSelectionNote">Selecting never changes anything by itself — only "Remove Selected"
            removes bookmarks, and that always asks first. A backup is made before every removal and
            can be restored from the Backups &amp; Settings tab.</p>
         <table id="resultsTable">
           <thead>
             <tr>
-              <th><input type="checkbox" id="selectAll" title="Select or deselect all currently visible rows"></th>
-              <th id="titleHeader" class="sortable-th" aria-sort="none">Title<span class="sort-arrow" aria-hidden="true"><span class="arrow-up">▲</span><span class="arrow-down">▼</span></span></th>
-              <th id="folderHeader" class="sortable-th" aria-sort="none">Folder<span class="sort-arrow" aria-hidden="true"><span class="arrow-up">▲</span><span class="arrow-down">▼</span></span></th>
-              <th id="urlHeader" class="sortable-th" aria-sort="none">URL<span class="sort-arrow" aria-hidden="true"><span class="arrow-up">▲</span><span class="arrow-down">▼</span></span></th>
-              <th id="statusHeader" class="sortable-th" aria-sort="none">Status<span class="sort-arrow" aria-hidden="true"><span class="arrow-up">▲</span><span class="arrow-down">▼</span></span></th>
-              <th class="advanced-only">HTTP</th>
-              <th class="advanced-only">Method</th>
-              <th class="advanced-only">Time (ms)</th>
-              <th class="advanced-only">Tested</th>
-              <th class="advanced-only">Dup?</th>
-              <th id="manualHeader" class="sortable-th" aria-sort="none">Manual check<span class="sort-arrow" aria-hidden="true"><span class="arrow-up">▲</span><span class="arrow-down">▼</span></span></th>
-              <th>Retest</th>
-              <th>Edit</th>
+              <th><input type="checkbox" id="selectAll" title="Select or deselect all currently visible rows" data-i18n-title="selectVisibleTip"></th>
+              <th id="titleHeader" class="sortable-th" aria-sort="none"><span data-i18n="title">Title</span><span class="sort-arrow" aria-hidden="true"><span class="arrow-up">▲</span><span class="arrow-down">▼</span></span></th>
+              <th id="folderHeader" class="sortable-th" aria-sort="none"><span data-i18n="folder">Folder</span><span class="sort-arrow" aria-hidden="true"><span class="arrow-up">▲</span><span class="arrow-down">▼</span></span></th>
+              <th id="urlHeader" class="sortable-th" aria-sort="none"><span data-i18n="url">URL</span><span class="sort-arrow" aria-hidden="true"><span class="arrow-up">▲</span><span class="arrow-down">▼</span></span></th>
+              <th id="statusHeader" class="sortable-th" aria-sort="none"><span data-i18n="status">Status</span><span class="sort-arrow" aria-hidden="true"><span class="arrow-up">▲</span><span class="arrow-down">▼</span></span></th>
+              <th class="advanced-only" data-i18n="http">HTTP</th>
+              <th class="advanced-only" data-i18n="method">Method</th>
+              <th class="advanced-only" data-i18n="time">Time (ms)</th>
+              <th class="advanced-only" data-i18n="tested">Tested</th>
+              <th class="advanced-only" data-i18n="dupShort">Dup?</th>
+              <th id="manualHeader" class="sortable-th" aria-sort="none"><span data-i18n="manual">Manual check</span><span class="sort-arrow" aria-hidden="true"><span class="arrow-up">▲</span><span class="arrow-down">▼</span></span></th>
+              <th data-i18n="retest">Retest</th>
+              <th data-i18n="edit">Edit</th>
             </tr>
           </thead>
           <tbody id="resultsBody"></tbody>
@@ -93,38 +98,38 @@
   </section>
 
   <section id="tab-duplicates" class="tab-panel">
-    <p>Duplicate URLs may exist intentionally in different folders. Nothing here is removed automatically — pick which copy (or copies) to keep per group.</p>
+    <p data-i18n="extDupNote">Duplicate URLs may exist intentionally in different folders. Nothing here is removed automatically — pick which copy (or copies) to keep per group.</p>
     <div id="duplicatesList"></div>
   </section>
 
   <section id="tab-importexport" class="tab-panel">
     <div class="ie-column">
-      <h2>Export</h2>
-      <p>Exports current filtered/selected results from the Results tab, or the full live snapshot below. Imported items are never written back to your real bookmarks.</p>
-      <label><input type="checkbox" id="exportExcludeBroken"> Exclude confirmed-broken (404/410)</label>
-      <label><input type="checkbox" id="exportExcludeDuplicates"> Exclude duplicates (keep first occurrence only)</label>
+      <h2 data-i18n="export">Export</h2>
+      <p data-i18n="extExportNote">Exports current filtered/selected results from the Results tab, or the full live snapshot below. Imported items are never written back to your real bookmarks.</p>
+      <label><input type="checkbox" id="exportExcludeBroken"> <span data-i18n="excludeBroken">Exclude confirmed-broken (404/410)</span></label>
+      <label><input type="checkbox" id="exportExcludeDuplicates"> <span data-i18n="excludeDup">Exclude duplicates (keep first occurrence only)</span></label>
       <div>
-        <button id="btnExportHtmlAll">Export All as HTML</button>
-        <button id="btnExportJsonAll">Export All as JSON</button>
-        <button id="btnExportHtmlFiltered">Export Filtered/Selected as HTML</button>
-        <button id="btnExportJsonFiltered">Export Filtered/Selected as JSON</button>
+        <button id="btnExportHtmlAll" data-i18n="exportAllHtml">Export All as HTML</button>
+        <button id="btnExportJsonAll" data-i18n="exportAllJson">Export All as JSON</button>
+        <button id="btnExportHtmlFiltered" data-i18n="exportFilteredHtml">Export Filtered/Selected as HTML</button>
+        <button id="btnExportJsonFiltered" data-i18n="exportFilteredJson">Export Filtered/Selected as JSON</button>
       </div>
     </div>
     <div class="ie-column">
-      <h2>Import</h2>
-      <p>Loads a Netscape HTML bookmark file or this app's JSON backup into a separate review workspace below. Your live bookmarks are not touched.</p>
+      <h2 data-i18n="import">Import</h2>
+      <p data-i18n="extImportNote">Loads a Netscape HTML bookmark file or this app's JSON backup into a separate review workspace below. Your live bookmarks are not touched.</p>
       <input type="file" id="importFile" accept=".html,.htm,.json">
       <div id="reviewWorkspace"></div>
     </div>
   </section>
 
   <section id="tab-backups" class="tab-panel">
-    <h2>Settings</h2>
-    <label><input type="checkbox" id="autoRemoveToggle"> Automatically remove confirmed-broken (404/410) bookmarks after testing completes (off by default)</label>
-    <p class="scan-defaults-note">Scan behavior is not yet configurable: up to 5 links are checked at once, at most 2 at a time per site, and each check times out after 10 seconds. A 404/410 or other failure is always re-checked with a full page load before being treated as dead. Configurable scan settings are a potential future enhancement, not built yet.</p>
+    <h2 data-i18n="settings">Settings</h2>
+    <label><input type="checkbox" id="autoRemoveToggle"> <span data-i18n="autoRemove">Automatically remove confirmed-broken (404/410) bookmarks after testing completes (off by default)</span></label>
+    <p class="scan-defaults-note" data-i18n="scanDefaults">Scan behavior is not yet configurable: up to 5 links are checked at once, at most 2 at a time per site, and each check times out after 10 seconds. A 404/410 or other failure is always re-checked with a full page load before being treated as dead. Configurable scan settings are a potential future enhancement, not built yet.</p>
 
-    <h2>Backups</h2>
-    <p>A backup is taken automatically before any removal. Recovery restores title, URL, parent folder and position — Chromium assigns a new internal ID and creation time to the recreated bookmark, so this is structural/functional recovery, not byte-identical restoration.</p>
+    <h2 data-i18n="backups">Backups</h2>
+    <p data-i18n="backupNote">A backup is taken automatically before any removal. Recovery restores title, URL, parent folder and position — Chromium assigns a new internal ID and creation time to the recreated bookmark, so this is structural/functional recovery, not byte-identical restoration.</p>
     <div id="backupsList"></div>
   </section>
 </main>
@@ -137,8 +142,8 @@
   <div class="modal-box" role="alertdialog" aria-modal="true">
     <p id="modalMessage"></p>
     <div class="modal-actions">
-      <button id="modalCancel" class="modal-cancel" hidden>Cancel</button>
-      <button id="modalOk" class="modal-ok">OK</button>
+      <button id="modalCancel" class="modal-cancel" hidden data-i18n="cancel">Cancel</button>
+      <button id="modalOk" class="modal-ok" data-i18n="ok">OK</button>
     </div>
   </div>
 </div>

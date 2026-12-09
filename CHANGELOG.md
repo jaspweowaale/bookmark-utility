@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.5
+
+- **Added Vietnamese localization, both distributions.** A new language
+  selector (System default / English / Tiếng Việt) in the dashboard and
+  portable UI headers switches every in-app string — tabs, buttons,
+  table headers, filters, status/manual labels, confirmations, modals,
+  the folder tree, About dialog and donation footer — between English
+  and Vietnamese. The choice persists across restarts (extension:
+  IndexedDB `settings` store; portable: the same on-disk settings file
+  the backend already used) and is shared by the popup. Defaults to the
+  system/browser locale on first use. Switching language while a scan is
+  running or a row is mid-edit is deferred until that action finishes,
+  rather than interrupting it or losing state. Extension metadata (name/
+  description shown in `chrome://extensions`) is localized separately via
+  `_locales/en` and `_locales/vi`, following the browser's own locale as
+  Chrome's extension system requires. Sorting uses locale-aware
+  comparison (`Intl.Collator`) and dates use locale-aware formatting;
+  internal status codes, IDs, URLs, folder/file names, HTTP methods and
+  raw technical error text are never translated. No new permissions, no
+  network calls, no telemetry. Vietnamese strings are a source-informed
+  draft, not yet independently native-reviewed.
+
 ## 0.1.4
 
 - **Improved sortable column indicators, both distributions.** Every

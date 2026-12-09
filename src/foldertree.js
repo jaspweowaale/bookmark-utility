@@ -3,6 +3,8 @@
 // owning its own selection/collapse state (same adapter-free pattern as
 // the rest of src/*.js -- no DOM framework, no hidden state in this file).
 
+import { i18n } from './i18n.js';
+
 // flatEntries: the same {id, parentId, isFolder, title, path} shape
 // bookmarks.js/the portable import parser already produce. Returns a
 // nested array of {id, parentId, title, fullPath, key, children}.
@@ -36,7 +38,7 @@ export function buildFolderTree(flatEntries) {
     // falls back to the top level, same as the original name-keyed lookup
     // always did.
     const parent = byId.get(parentId) || root;
-    const node = { id: f.id, parentId, title: f.title || '(untitled folder)', fullPath, key: f.id, children: [] };
+    const node = { id: f.id, parentId, title: f.title || i18n.t('untitledFolder'), fullPath, key: f.id, children: [] };
     parent.children.push(node);
     byId.set(f.id, node);
   }
@@ -76,7 +78,7 @@ export function renderFolderTree(container, { nodes, selectedId, collapsedKeys, 
   allSpacer.className = 'folder-toggle-spacer';
   allRow.appendChild(allSpacer);
   const allLabel = document.createElement('span');
-  allLabel.textContent = 'All folders';
+  allLabel.textContent = i18n.t('allFolders');
   allRow.appendChild(allLabel);
   allRow.addEventListener('click', () => onSelect(null));
   container.appendChild(allRow);
@@ -93,7 +95,7 @@ export function renderFolderTree(container, { nodes, selectedId, collapsedKeys, 
         toggle.type = 'button';
         toggle.className = 'folder-toggle';
         toggle.textContent = collapsed ? '▸' : '▾';
-        toggle.setAttribute('aria-label', collapsed ? `Expand ${node.title}` : `Collapse ${node.title}`);
+        toggle.setAttribute('aria-label', collapsed ? i18n.t('expandFolder', { folder: node.title }) : i18n.t('collapseFolder', { folder: node.title }));
         toggle.addEventListener('click', (e) => {
           e.stopPropagation();
           onToggle(node.key);

@@ -12,6 +12,22 @@ import * as storage from '../src/storage.js';
 import { renderDonationFooter } from '../src/donation.js';
 import { renderAbout } from '../src/about.js';
 import * as foldertree from '../src/foldertree.js';
+import { i18n } from '../src/i18n.js';
+
+const STATUS_KEYS = {
+  working: 'working',
+  redirected: 'redirected',
+  'not-found': 'notFound',
+  gone: 'gone',
+  'other-error': 'otherError',
+  'connection-failed': 'connectionFailed',
+  skipped: 'skipped',
+  untested: 'untested',
+};
+const statusLabel = (classification) => i18n.t(STATUS_KEYS[classification] || 'untested');
+
+const MANUAL_KEYS = { unverified: 'manualUnverified', ok: 'manualOk', broken: 'manualBroken' };
+const manualLabel = (state) => i18n.t(MANUAL_KEYS[state] || 'manualUnverified');
 
 const SESSION_TOKEN = window.__SESSION_TOKEN__;
 const el = (id) => document.getElementById(id);
@@ -93,17 +109,58 @@ let collapsedFolderKeys = new Set(); // collapsed by default -- reseeded on ever
 let editingEntryId = null; // id of the single row currently in edit mode, or null
 let sortColumn = null; // null | 'title' | 'folder' | 'url' | 'status' | 'manual'
 let sortDirection = null; // null | 'asc' | 'desc' -- table display order only, see renderResultsTable()
+let pendingLanguage = null; // a language change requested while busy (scan/edit) -- applied once idle, see maybeApplyPendingLanguage()
 
-// The exact text shown as the Status cell's main line in the current mode
-// (see renderResultsTable's status cell below) -- Status-column sorting
-// orders by this, not by the raw classification key, so it matches what the
-// user actually sees and re-sorts correctly if the mode is switched.
-const MANUAL_LABELS = { unverified: 'Unverified', ok: 'OK', broken: 'Broken' };
+// A scan in progress or an in-progress row edit are the only states where
+// swapping every rendered string mid-action could plausibly confuse or
+// interrupt something the user is doing. Rather than block the control,
+// the requested language is queued and applied automatically the moment
+// the blocking state ends -- no reload, no data loss, per
+// LOCALIZATION_PLAN.md step 3. Mirrors dashboard.js's isBusy()/
+// maybeApplyPendingLanguage(), adapted to this file's own busy signals
+// (no custom modal here, so no overlay check is needed).
+function isBusy() {
+  return scanActive || editingEntryId !== null;
+}
 
-// Mirrors the label shown in the Manual <select>, so sorting matches what
-// the user sees there, same reasoning as displayStatusText() below.
-function displayManualText(manual) {
-  return MANUAL_LABELS[manual ? manual.state : 'unverified'];
+function maybeApplyPendingLanguage() {
+  if (pendingLanguage !== null && !isBusy()) {
+    const value = pendingLanguage;
+    pendingLanguage = null;
+    applyLanguage(value);
+  }
+}
+
+async function applyLanguage(value) {
+  if (isBusy()) {
+    pendingLanguage = value;
+    el('progress').textContent = i18n.t('languageChangeDeferred');
+    return;
+  }
+  i18n.setLanguage(value);
+  el('languageSelect').value = value;
+  document.documentElement.lang = i18n.language;
+  await storage.setSetting('language', value);
+  applyStaticI18n();
+  applyMode();
+  renderCounters();
+  renderFolderTree();
+  renderResultsTable();
+  renderDuplicates();
+  renderCollectionStatus();
+  renderActionBar();
+  renderDonationFooter(document.getElementById('donationFooter'));
+  renderAbout(el('aboutDialog'), { logoSrc: '/icons/icon128.png' });
+}
+
+// Applies the current language to every element carrying a data-i18n*
+// attribute -- the static markup in portable-ui/index.html. Dynamically-
+// built rows call i18n.t() directly at construction time instead; this
+// only ever touches the static shell.
+function applyStaticI18n() {
+  for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = i18n.t(node.dataset.i18n);
+  for (const node of document.querySelectorAll('[data-i18n-placeholder]')) node.placeholder = i18n.t(node.dataset.i18nPlaceholder);
+  for (const node of document.querySelectorAll('[data-i18n-title]')) node.title = i18n.t(node.dataset.i18nTitle);
 }
 
 // Text shown in each sortable column, keyed the same way as sortColumn, so
@@ -111,7 +168,7 @@ function displayManualText(manual) {
 function sortKeyFor(column, entry) {
   switch (column) {
     case 'title': return entry.title;
-    case 'folder': return entry.path && entry.path.length ? entry.path.join(' / ') : '(root)';
+    case 'folder': return entry.path && entry.path.length ? entry.path.join(' / ') : i18n.t('root');
     case 'url': return entry.url;
     case 'status': return displayStatusText(resultsByUrl[entry.url] || null);
     case 'manual': return displayManualText(manualVerificationByUrl[entry.url] || null);
@@ -121,7 +178,13 @@ function sortKeyFor(column, entry) {
 
 function displayStatusText(result) {
   if (uiMode === 'simple') return simpleStatus(result).label;
-  return result ? result.classification : 'untested';
+  return statusLabel(result ? result.classification : 'untested');
+}
+
+// Mirrors the label shown in the Manual <select>, so sorting matches what
+// the user sees there, same reasoning as displayStatusText() above.
+function displayManualText(manual) {
+  return manualLabel(manual ? manual.state : 'unverified');
 }
 
 function rebuildFolderTree() {
@@ -259,8 +322,8 @@ function duplicateCandidateIds() {
 }
 
 function updateCandidateLabels() {
-  el('deadCountLabel').textContent = `(${deadLinkCandidateIds().length})`;
-  el('dupCountLabel').textContent = `(${duplicateCandidateIds().length})`;
+  el('deadCountLabel').textContent = `(${i18n.number(deadLinkCandidateIds().length)})`;
+  el('dupCountLabel').textContent = `(${i18n.number(duplicateCandidateIds().length)})`;
 }
 
 // Shared by both the dead-link and duplicate bulk checkboxes, and the
@@ -280,7 +343,7 @@ function updateStampCheckboxState(id, candidateIds) {
 
 function renderActionBar() {
   const n = selectedIds.size;
-  el('selectedCount').textContent = `${n} selected`;
+  el('selectedCount').textContent = i18n.t('selected', { n: i18n.number(n) });
   el('btnExportSelectedHtml').disabled = n === 0;
   el('btnExportSelectedJson').disabled = n === 0;
   el('btnDeleteSelected').disabled = n === 0;
@@ -296,14 +359,14 @@ function renderCollectionStatus() {
   summary.className = 'review-summary';
   const deletedCount = originalImportedTree.filter((e) => !e.isFolder && e.url).length - bookmarkEntries.length;
   for (const [label, value] of [
-    ['Original bookmarks', originalImportedTree.filter((e) => !e.isFolder && e.url).length],
-    ['In working collection', bookmarkEntries.length],
-    ['Deleted this session', deletedCount],
+    [i18n.t('originalBookmarks'), originalImportedTree.filter((e) => !e.isFolder && e.url).length],
+    [i18n.t('workingCollection'), bookmarkEntries.length],
+    [i18n.t('deletedSession'), deletedCount],
   ]) {
     const dt = document.createElement('dt');
     dt.textContent = label;
     const dd = document.createElement('dd');
-    dd.textContent = String(value);
+    dd.textContent = i18n.number(value);
     summary.appendChild(dt);
     summary.appendChild(dd);
   }
@@ -312,7 +375,7 @@ function renderCollectionStatus() {
 
 function applyMode() {
   document.body.dataset.mode = uiMode;
-  el('modeToggle').textContent = uiMode === 'simple' ? 'Switch to Advanced Mode' : 'Switch to Simple Mode';
+  el('modeToggle').textContent = uiMode === 'simple' ? i18n.t('advanced') : i18n.t('simple');
   renderResultsTable();
   renderDuplicates();
   renderCollectionStatus();
@@ -323,10 +386,10 @@ el('modeToggle').addEventListener('click', () => {
   uiMode = uiMode === 'simple' ? 'advanced' : 'simple';
   applyMode();
 });
-applyMode();
-renderDonationFooter(document.getElementById('donationFooter'));
-renderAbout(el('aboutDialog'), { logoSrc: '/icons/icon128.png' });
-el('btnAbout').addEventListener('click', () => el('aboutDialog').showModal());
+
+el('languageSelect').addEventListener('change', (e) => {
+  applyLanguage(e.target.value);
+});
 
 function recomputeDuplicates() {
   duplicateGroups = findDuplicates(bookmarkEntries);
@@ -363,7 +426,7 @@ function renderDuplicates() {
     radioAll.value = '__keep_all__';
     radioAll.checked = currentlySelected.size === 0;
     liAll.appendChild(radioAll);
-    liAll.appendChild(document.createTextNode(' Keep all copies (select none)'));
+    liAll.appendChild(document.createTextNode(` ${i18n.t('keepAll')}`));
     ul.appendChild(liAll);
 
     for (const entry of group.entries) {
@@ -378,18 +441,18 @@ function renderDuplicates() {
       li.appendChild(radio);
       const label = document.createElement('span');
       const pathStr = entry.path && entry.path.length ? entry.path.join(' / ') + ' / ' : '';
-      label.textContent = ` Keep — ${pathStr}${entry.title}`;
+      label.textContent = ` ${i18n.t('keep', { item: `${pathStr}${entry.title}` })}`;
       li.appendChild(label);
       ul.appendChild(li);
     }
     div.appendChild(ul);
 
     const btn = document.createElement('button');
-    btn.textContent = 'Apply';
+    btn.textContent = i18n.t('apply');
     btn.addEventListener('click', () => {
       const checked = ul.querySelector('input[type="radio"]:checked');
       if (!checked) {
-        el('progress').textContent = 'Pick an option first.';
+        el('progress').textContent = i18n.t('pickOption');
         return;
       }
       // Always deselect this group first before reapplying -- this is the
@@ -417,7 +480,7 @@ async function handleImportFile(file) {
   try {
     items = file.name.toLowerCase().endsWith('.json') ? importexport.parseJsonBackup(text) : importexport.parseNetscapeHtml(text);
   } catch (err) {
-    el('importSummary').textContent = `Could not parse file: ${err.message}`;
+    el('importSummary').textContent = i18n.t('parseError', { error: err.message });
     return;
   }
   // ids now come straight from the parser (stable for this session, unique
@@ -441,11 +504,7 @@ async function handleImportFile(file) {
     resultsByUrl = await storage.getResultsByUrl();
     manualVerificationByUrl = await storage.getManualVerificationByUrl();
   } catch (err) {
-    el('importSummary').textContent =
-      `Could not reach the local backend (${err.message}). ` +
-      `It may have shut itself down (its watchdog exits the process if its ` +
-      `browser tab goes quiet for too long) -- relaunch Bookmark Utility and ` +
-      `retry the import in the new tab it opens.`;
+    el('importSummary').textContent = i18n.t('backendUnreachable', { error: err.message });
     return;
   }
   // A fresh import means a fresh set of entries/ids — stale in-memory
@@ -456,7 +515,7 @@ async function handleImportFile(file) {
   rebuildFolderTree();
   closeRenameFolderRow();
   updateFolderActionButtons();
-  el('importSummary').textContent = `Imported ${bookmarkEntries.length} bookmark(s). Your original file was only read, never modified.`;
+  el('importSummary').textContent = i18n.t('imported', { n: i18n.number(bookmarkEntries.length) });
   el('step-scan').hidden = false;
   el('step-clean').hidden = false;
   el('step-export').hidden = false;
@@ -481,12 +540,12 @@ function renderCounters() {
   container.textContent = '';
   const extraCopies = duplicateGroups.reduce((n, g) => n + g.entries.length - 1, 0);
   for (const [label, value] of [
-    ['Bookmarks', bookmarkEntries.length],
-    ['Working', working],
-    ['Dead links', dead],
-    ['Skipped', skipped],
-    ['Duplicate groups', duplicateGroups.length],
-    ['Extra copies', extraCopies],
+    [i18n.t('bookmarks'), bookmarkEntries.length],
+    [i18n.t('working'), working],
+    [i18n.t('deadLinks'), dead],
+    [i18n.t('skipped'), skipped],
+    [i18n.t('dupGroups'), duplicateGroups.length],
+    [i18n.t('extraCopies'), extraCopies],
   ]) {
     const stat = document.createElement('div');
     stat.className = 'stat';
@@ -495,7 +554,7 @@ function renderCounters() {
     l.textContent = label;
     const v = document.createElement('div');
     v.className = 'stat-value';
-    v.textContent = String(value);
+    v.textContent = i18n.number(value);
     stat.appendChild(l);
     stat.appendChild(v);
     container.appendChild(stat);
@@ -561,8 +620,9 @@ function renderResultsTable() {
   // whether a sortable header has been clicked.
   const visibleEntries = getFilteredEntries();
   if (sortColumn) {
+    const collator = i18n.collator();
     visibleEntries.sort((a, b) => {
-      const cmp = sortKeyFor(sortColumn, a).toLowerCase().localeCompare(sortKeyFor(sortColumn, b).toLowerCase());
+      const cmp = collator.compare(sortKeyFor(sortColumn, a), sortKeyFor(sortColumn, b));
       return sortDirection === 'asc' ? cmp : -cmp;
     });
   }
@@ -588,7 +648,7 @@ function renderResultsTable() {
     const selectCheckbox = document.createElement('input');
     selectCheckbox.type = 'checkbox';
     selectCheckbox.checked = selectedIds.has(entry.id);
-    selectCheckbox.title = 'Select this bookmark';
+    selectCheckbox.title = i18n.t('selectBookmark');
     selectCheckbox.addEventListener('change', () => {
       if (selectCheckbox.checked) selectedIds.add(entry.id);
       else selectedIds.delete(entry.id);
@@ -616,7 +676,7 @@ function renderResultsTable() {
     tr.appendChild(tdTitle);
 
     const tdFolder = document.createElement('td');
-    tdFolder.textContent = entry.path && entry.path.length ? entry.path.join(' / ') : '(root)';
+    tdFolder.textContent = entry.path && entry.path.length ? entry.path.join(' / ') : i18n.t('root');
     tr.appendChild(tdFolder);
 
     const tdUrl = document.createElement('td');
@@ -648,12 +708,12 @@ function renderResultsTable() {
       }
     } else {
       const main = document.createElement('div');
-      main.textContent = result ? result.classification : 'untested';
+      main.textContent = statusLabel(result ? result.classification : 'untested');
       tdStatus.appendChild(main);
       if (result && result.errorMessage) {
         const diag = document.createElement('div');
         diag.className = 'explain';
-        diag.textContent = result.timedOut ? `Timed out: ${result.errorMessage}` : result.errorMessage;
+        diag.textContent = result.timedOut ? i18n.t('timeout', { error: result.errorMessage }) : result.errorMessage;
         tdStatus.appendChild(diag);
       } else if (result && result.classification === 'skipped') {
         // Previously bare "skipped" with no reason in Advanced mode -- a
@@ -693,10 +753,10 @@ function renderResultsTable() {
     const tdManual = document.createElement('td');
     const manualRecord = manualVerificationByUrl[entry.url] || null;
     const manualSelect = document.createElement('select');
-    for (const [value, label] of [['unverified', 'Unverified'], ['ok', 'OK'], ['broken', 'Broken']]) {
+    for (const value of ['unverified', 'ok', 'broken']) {
       const opt = document.createElement('option');
       opt.value = value;
-      opt.textContent = label;
+      opt.textContent = manualLabel(value);
       if ((manualRecord ? manualRecord.state : 'unverified') === value) opt.selected = true;
       manualSelect.appendChild(opt);
     }
@@ -710,7 +770,7 @@ function renderResultsTable() {
 
     const tdRetest = document.createElement('td');
     const retestBtn = document.createElement('button');
-    retestBtn.textContent = 'Retest';
+    retestBtn.textContent = i18n.t('retest');
     retestBtn.addEventListener('click', () => runScan([entry], { forceRetest: true }));
     tdRetest.appendChild(retestBtn);
     tr.appendChild(tdRetest);
@@ -718,19 +778,20 @@ function renderResultsTable() {
     const tdEdit = document.createElement('td');
     if (isEditing) {
       const saveBtn = document.createElement('button');
-      saveBtn.textContent = 'Save';
+      saveBtn.textContent = i18n.t('save');
       saveBtn.addEventListener('click', () => saveEdit(entry, titleInput.value, urlInput.value));
       const cancelBtn = document.createElement('button');
-      cancelBtn.textContent = 'Cancel';
+      cancelBtn.textContent = i18n.t('cancel');
       cancelBtn.addEventListener('click', () => {
         editingEntryId = null;
         renderResultsTable();
+        maybeApplyPendingLanguage();
       });
       tdEdit.appendChild(saveBtn);
       tdEdit.appendChild(cancelBtn);
     } else {
       const editBtn = document.createElement('button');
-      editBtn.textContent = 'Edit';
+      editBtn.textContent = i18n.t('edit');
       editBtn.addEventListener('click', () => {
         editingEntryId = entry.id;
         renderResultsTable();
@@ -760,7 +821,7 @@ function saveEdit(entry, newTitle, newUrl) {
   const title = newTitle.trim();
   const url = newUrl.trim();
   if (!url) {
-    el('progress').textContent = 'URL cannot be empty.';
+    el('progress').textContent = i18n.t('emptyUrl');
     return;
   }
   const idx = workingTree.findIndex((e) => e.id === entry.id);
@@ -773,15 +834,16 @@ function saveEdit(entry, newTitle, newUrl) {
   renderResultsTable();
   renderDuplicates();
   renderCollectionStatus();
+  maybeApplyPendingLanguage();
 }
 
 function updateProgress(done, total) {
-  el('progress').textContent = total > 0 ? `${done}/${total} tested` : '';
+  el('progress').textContent = total > 0 ? i18n.t('progress', { done: i18n.number(done), total: i18n.number(total) }) : '';
 }
 
 async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) {
   if (scanActive) {
-    el('progress').textContent = 'A scan is already in progress.';
+    el('progress').textContent = i18n.t('scanRunning');
     return;
   }
   const uniqueMap = new Map();
@@ -789,9 +851,7 @@ async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) 
   let toTest = [...uniqueMap.keys()];
   if (!forceRetest) toTest = toTest.filter((u) => !resultsByUrl[u]);
   if (toTest.length === 0) {
-    el('progress').textContent = forceRetest
-      ? 'Nothing to retest.'
-      : 'Nothing to test (everything already has a result -- use Retest to force).';
+    el('progress').textContent = forceRetest ? i18n.t('nothingRetest') : i18n.t('nothingTest');
     return;
   }
   let done = 0;
@@ -847,6 +907,7 @@ async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) 
     scanStopRequested = false;
     el('btnStopScan').hidden = true;
     el('btnScan').disabled = false;
+    maybeApplyPendingLanguage();
   }
 }
 
@@ -928,11 +989,7 @@ function exportSelected(format) {
 function deleteSelected() {
   if (selectedIds.size === 0) return;
   const count = selectedIds.size;
-  const confirmed = window.confirm(
-    `Delete ${count} selected bookmark(s) from the working collection?\n\n` +
-    `This does not touch your original imported file, and can be undone ` +
-    `until you delete again or import a new file.`
-  );
+  const confirmed = window.confirm(i18n.t('deleteSelectedConfirm', { n: i18n.number(count) }));
   if (!confirmed) return;
 
   const removed = [];
@@ -981,7 +1038,7 @@ function undoDeletion() {
 // alone). ---
 el('btnExit').addEventListener('click', async () => {
   try { await apiCall('/api/exit', {}); } catch { /* backend may already be gone */ }
-  el('btnExit').textContent = 'Exited — you can close this tab now.';
+  el('btnExit').textContent = i18n.t('exited');
   el('btnExit').disabled = true;
 });
 
@@ -1010,7 +1067,7 @@ el('btnRetestSelected').addEventListener('click', () => {
 });
 el('btnRetestFolder').addEventListener('click', async () => {
   if (!selectedFolder) {
-    el('progress').textContent = 'Select a folder in the tree first.';
+    el('progress').textContent = i18n.t('selectFolderFirst');
     return;
   }
   // forceRetest so this genuinely retests a folder already tested before,
@@ -1129,3 +1186,23 @@ el('btnClearSelection').addEventListener('click', () => {
   renderDuplicates();
 });
 el('btnUndoDelete').addEventListener('click', () => undoDeletion());
+
+el('btnAbout').addEventListener('click', () => el('aboutDialog').showModal());
+
+// Language is resolved from the persisted setting (shared with the local
+// backend's on-disk settings.json via the storage adapter above) before
+// the very first render, same ordering guarantee as dashboard.js's init()
+// -- otherwise the initial paint would briefly flash the system-resolved
+// language before a persisted explicit choice took over.
+async function boot() {
+  const languagePref = await storage.getSetting('language', 'system');
+  i18n.setLanguage(languagePref);
+  el('languageSelect').value = languagePref;
+  document.documentElement.lang = i18n.language;
+  applyStaticI18n();
+  applyMode();
+  renderDonationFooter(document.getElementById('donationFooter'));
+  renderAbout(el('aboutDialog'), { logoSrc: '/icons/icon128.png' });
+}
+
+boot();

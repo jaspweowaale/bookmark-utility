@@ -7,17 +7,22 @@ import { simpleStatus } from '../src/simplelabels.js';
 import { renderDonationFooter } from '../src/donation.js';
 import { renderAbout } from '../src/about.js';
 import * as foldertree from '../src/foldertree.js';
+import { i18n } from '../src/i18n.js';
 
-const STATUS_LABELS = {
-  working: 'Working',
-  redirected: 'Redirected',
-  'not-found': 'Not Found (404)',
-  gone: 'Gone (410)',
-  'other-error': 'Other Error',
-  'connection-failed': 'Connection Failed',
-  skipped: 'Skipped',
-  untested: 'Untested',
+const STATUS_KEYS = {
+  working: 'working',
+  redirected: 'redirected',
+  'not-found': 'notFound',
+  gone: 'gone',
+  'other-error': 'otherError',
+  'connection-failed': 'connectionFailed',
+  skipped: 'skipped',
+  untested: 'untested',
 };
+const statusLabel = (classification) => i18n.t(STATUS_KEYS[classification] || 'untested');
+
+const MANUAL_KEYS = { unverified: 'manualUnverified', ok: 'manualOk', broken: 'manualBroken' };
+const manualLabel = (state) => i18n.t(MANUAL_KEYS[state] || 'manualUnverified');
 
 let flatEntries = [];
 let bookmarkEntries = [];
@@ -41,6 +46,7 @@ let collapsedFolderKeys = new Set(); // collapsed by default -- reseeded to "all
 let editingEntryId = null; // id of the single row currently in edit mode, or null
 let sortColumn = null; // null | 'title' | 'folder' | 'url' | 'status' | 'manual'
 let sortDirection = null; // null | 'asc' | 'desc' -- table display order only, see renderResultsTable()
+let pendingLanguage = null; // a language change requested while busy (scan/edit/modal) -- applied once idle, see maybeApplyPendingLanguage()
 
 const el = (id) => document.getElementById(id);
 
@@ -63,6 +69,7 @@ function showAlert(message) {
       overlay.hidden = true;
       okBtn.removeEventListener('click', onOk);
       resolve();
+      maybeApplyPendingLanguage();
     }
     okBtn.addEventListener('click', onOk);
   });
@@ -82,6 +89,7 @@ function showConfirm(message) {
       okBtn.removeEventListener('click', onOk);
       cancelBtn.removeEventListener('click', onCancel);
       resolve(result);
+      maybeApplyPendingLanguage();
     }
     function onOk() { cleanup(true); }
     function onCancel() { cleanup(false); }
@@ -90,7 +98,67 @@ function showConfirm(message) {
   });
 }
 
+/* ---------------- Language ---------------- */
+
+// A scan/test run, an open modal, or an in-progress row edit are the only
+// states where swapping every rendered string mid-action could plausibly
+// confuse or interrupt something the user is doing -- everything else
+// (table filters, tab selection, folder selection) is safe to re-render
+// under at any time. Rather than block the control, the requested language
+// is queued and applied automatically the moment the blocking state ends
+// (scan finishes/stops, modal closes, edit is saved or cancelled) -- no
+// reload, no data loss, per LOCALIZATION_PLAN.md step 3.
+function isBusy() {
+  return testRunActive || editingEntryId !== null || !el('modalOverlay').hidden;
+}
+
+function maybeApplyPendingLanguage() {
+  if (pendingLanguage !== null && !isBusy()) {
+    const value = pendingLanguage;
+    pendingLanguage = null;
+    applyLanguage(value);
+  }
+}
+
+async function applyLanguage(value) {
+  if (isBusy()) {
+    pendingLanguage = value;
+    el('progress').textContent = i18n.t('languageChangeDeferred');
+    return;
+  }
+  i18n.setLanguage(value);
+  el('languageSelect').value = value;
+  document.documentElement.lang = i18n.language;
+  await storage.setSetting('language', value);
+  applyStaticI18n();
+  applyMode();
+  renderStatusFilterOptions();
+  renderCounters();
+  renderResultsTable();
+  renderDuplicates();
+  renderReviewWorkspace();
+  loadBackupsList();
+  renderDonationFooter(document.getElementById('donationFooter'));
+  renderAbout(el('aboutDialog'), { logoSrc: '../icons/icon128.png' });
+}
+
+// Applies the current language to every element carrying a data-i18n*
+// attribute -- the static markup in dashboard.html. Dynamically-built rows
+// (table cells, folder tree, duplicate groups, etc.) call i18n.t() directly
+// at construction time instead; this only ever touches the static shell.
+function applyStaticI18n() {
+  for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = i18n.t(node.dataset.i18n);
+  for (const node of document.querySelectorAll('[data-i18n-placeholder]')) node.placeholder = i18n.t(node.dataset.i18nPlaceholder);
+  for (const node of document.querySelectorAll('[data-i18n-title]')) node.title = i18n.t(node.dataset.i18nTitle);
+}
+
 async function init() {
+  const languagePref = await storage.getSetting('language', 'system');
+  i18n.setLanguage(languagePref);
+  el('languageSelect').value = languagePref;
+  document.documentElement.lang = i18n.language;
+  applyStaticI18n();
+
   const tree = await bk.getFullTree();
   flatEntries = bk.flatten(tree);
   bookmarkEntries = flatEntries.filter((e) => !e.isFolder && e.url);
@@ -120,6 +188,9 @@ async function init() {
   renderDuplicates();
   renderReviewWorkspace();
   await loadBackupsList();
+  renderDonationFooter(document.getElementById('donationFooter'));
+  renderAbout(el('aboutDialog'), { logoSrc: '../icons/icon128.png' });
+  el('btnAbout').addEventListener('click', () => el('aboutDialog').showModal());
   wireEvents();
 }
 
@@ -132,7 +203,7 @@ function activateTab(tabName) {
 
 function applyMode() {
   document.body.dataset.mode = uiMode;
-  el('modeToggle').textContent = uiMode === 'simple' ? 'Switch to Advanced Mode' : 'Switch to Simple Mode';
+  el('modeToggle').textContent = uiMode === 'simple' ? i18n.t('advanced') : i18n.t('simple');
   // Advanced-only tabs (Duplicates, Import/Export, Backups & Settings) are
   // hidden by CSS in Simple mode, but if one was already active when the
   // user switches, force back to Results so nothing hidden stays "active".
@@ -276,31 +347,33 @@ function renderCounters() {
   const uniqueUrls = new Set(bookmarkEntries.map((e) => e.url)).size;
   const totalFolders = flatEntries.filter((e) => e.isFolder).length;
   const stats = [
-    ['Bookmarks', bookmarkEntries.length],
-    ['Folders', totalFolders],
-    ['Unique URLs', uniqueUrls],
-    ['Duplicate groups', duplicateGroups.length],
+    [i18n.t('bookmarks'), bookmarkEntries.length],
+    [i18n.t('folders'), totalFolders],
+    [i18n.t('uniqueUrls'), uniqueUrls],
+    [i18n.t('dupGroups'), duplicateGroups.length],
   ];
   for (const [label, value] of stats) {
     const span = document.createElement('span');
-    span.textContent = `${label}: ${value}`;
+    span.textContent = `${label}: ${i18n.number(value)}`;
     container.appendChild(span);
   }
 }
 
 function updateSelectedCount() {
   const el2 = el('selectedCount');
-  if (el2) el2.textContent = `${selectedIds.size} selected`;
+  if (el2) el2.textContent = i18n.t('selected', { n: i18n.number(selectedIds.size) });
 }
 
 function renderStatusFilterOptions() {
   const select = el('statusFilter');
+  const previouslySelected = new Set([...select.selectedOptions].map((o) => o.value));
   select.textContent = '';
-  select.size = Object.keys(STATUS_LABELS).length;
-  for (const [key, label] of Object.entries(STATUS_LABELS)) {
+  select.size = Object.keys(STATUS_KEYS).length;
+  for (const key of Object.keys(STATUS_KEYS)) {
     const opt = document.createElement('option');
     opt.value = key;
-    opt.textContent = label;
+    opt.textContent = statusLabel(key);
+    opt.selected = previouslySelected.has(key);
     select.appendChild(opt);
   }
 }
@@ -315,15 +388,13 @@ function effectiveStatus(url) {
 // not by the raw classification key, so it matches what the user actually
 // sees and re-sorts correctly if the mode is switched.
 function displayStatusText(result) {
-  return uiMode === 'simple' ? simpleStatus(result).label : STATUS_LABELS[result ? result.classification : 'untested'];
+  return uiMode === 'simple' ? simpleStatus(result).label : statusLabel(result ? result.classification : 'untested');
 }
-
-const MANUAL_LABELS = { unverified: 'Unverified', ok: 'OK', broken: 'Broken' };
 
 // Mirrors the label shown in the Manual check <select>, so sorting matches
 // what the user sees there, same reasoning as displayStatusText() above.
 function displayManualText(manual) {
-  return MANUAL_LABELS[manual ? manual.state : 'unverified'];
+  return manualLabel(manual ? manual.state : 'unverified');
 }
 
 // Text shown in each sortable column, keyed the same way as sortColumn, so
@@ -396,8 +467,9 @@ function renderResultsTable() {
   // behaviour regardless of whether a sortable header has been clicked.
   const rows = getFilteredRows();
   if (sortColumn) {
+    const collator = i18n.collator();
     rows.sort((a, b) => {
-      const cmp = sortKeyFor(sortColumn, a).toLowerCase().localeCompare(sortKeyFor(sortColumn, b).toLowerCase());
+      const cmp = collator.compare(sortKeyFor(sortColumn, a), sortKeyFor(sortColumn, b));
       return sortDirection === 'asc' ? cmp : -cmp;
     });
   }
@@ -493,7 +565,7 @@ function buildRow(row) {
 
   const tdTested = document.createElement('td');
   tdTested.className = 'cell-tested advanced-only';
-  tdTested.textContent = result ? new Date(result.timestamp).toLocaleString() : '';
+  tdTested.textContent = result ? i18n.date(new Date(result.timestamp)) : '';
   tr.appendChild(tdTested);
 
   const tdDup = document.createElement('td');
@@ -503,10 +575,10 @@ function buildRow(row) {
 
   const tdManual = document.createElement('td');
   const select = document.createElement('select');
-  for (const [value, label] of [['unverified', 'Unverified'], ['ok', 'OK'], ['broken', 'Broken']]) {
+  for (const value of ['unverified', 'ok', 'broken']) {
     const opt = document.createElement('option');
     opt.value = value;
-    opt.textContent = label;
+    opt.textContent = manualLabel(value);
     if ((manual ? manual.state : 'unverified') === value) opt.selected = true;
     select.appendChild(opt);
   }
@@ -520,7 +592,7 @@ function buildRow(row) {
 
   const tdRetest = document.createElement('td');
   const retestBtn = document.createElement('button');
-  retestBtn.textContent = 'Retest';
+  retestBtn.textContent = i18n.t('retest');
   retestBtn.addEventListener('click', () => testEntries([entry], { forceRetest: true }));
   tdRetest.appendChild(retestBtn);
   tr.appendChild(tdRetest);
@@ -528,19 +600,20 @@ function buildRow(row) {
   const tdEdit = document.createElement('td');
   if (isEditing) {
     const saveBtn = document.createElement('button');
-    saveBtn.textContent = 'Save';
+    saveBtn.textContent = i18n.t('save');
     saveBtn.addEventListener('click', () => saveEdit(entry, titleInput.value, urlInput.value));
     const cancelBtn = document.createElement('button');
-    cancelBtn.textContent = 'Cancel';
+    cancelBtn.textContent = i18n.t('cancel');
     cancelBtn.addEventListener('click', () => {
       editingEntryId = null;
       renderResultsTable();
+      maybeApplyPendingLanguage();
     });
     tdEdit.appendChild(saveBtn);
     tdEdit.appendChild(cancelBtn);
   } else {
     const editBtn = document.createElement('button');
-    editBtn.textContent = 'Edit';
+    editBtn.textContent = i18n.t('edit');
     editBtn.addEventListener('click', () => {
       editingEntryId = entry.id;
       renderResultsTable();
@@ -564,13 +637,13 @@ async function saveEdit(entry, newTitle, newUrl) {
   const title = newTitle.trim();
   const url = newUrl.trim();
   if (!url) {
-    await showAlert('URL cannot be empty.');
+    await showAlert(i18n.t('emptyUrl'));
     return;
   }
   try {
     await bk.updateBookmark(entry.id, { title, url });
   } catch (err) {
-    await showAlert(`Could not update bookmark: ${err.message}`);
+    await showAlert(i18n.t('updateError', { error: err.message }));
     return;
   }
   entry.title = title;
@@ -580,6 +653,7 @@ async function saveEdit(entry, newTitle, newUrl) {
   renderResultsTable();
   renderCounters();
   renderDuplicates();
+  maybeApplyPendingLanguage();
 }
 
 // Renders the Status cell's content for the current mode. Simple mode shows
@@ -604,12 +678,12 @@ function renderStatusCellContent(td, result) {
     return;
   }
   const main = document.createElement('div');
-  main.textContent = STATUS_LABELS[result ? result.classification : 'untested'];
+  main.textContent = statusLabel(result ? result.classification : 'untested');
   td.appendChild(main);
   if (result && result.errorMessage) {
     const diag = document.createElement('div');
     diag.className = 'explain';
-    diag.textContent = result.timedOut ? `Timed out: ${result.errorMessage}` : result.errorMessage;
+    diag.textContent = result.timedOut ? i18n.t('timeout', { error: result.errorMessage }) : result.errorMessage;
     td.appendChild(diag);
   } else if (result && result.classification === 'skipped') {
     // Previously bare "Skipped" with no reason in Advanced mode -- a
@@ -638,7 +712,7 @@ function updateRowDisplay(url) {
     tr.querySelector('.cell-http').textContent = result && result.httpStatus != null ? String(result.httpStatus) : '';
     tr.querySelector('.cell-method').textContent = result ? result.method : '';
     tr.querySelector('.cell-time').textContent = result && result.responseTimeMs != null ? String(result.responseTimeMs) : '';
-    tr.querySelector('.cell-tested').textContent = result ? new Date(result.timestamp).toLocaleString() : '';
+    tr.querySelector('.cell-tested').textContent = result ? i18n.date(new Date(result.timestamp)) : '';
   }
 }
 
@@ -654,18 +728,18 @@ function ensureHostPermission() {
 }
 
 function updateProgress(done, total) {
-  el('progress').textContent = total > 0 ? `${done}/${total} tested` : '';
+  el('progress').textContent = total > 0 ? i18n.t('progress', { done: i18n.number(done), total: i18n.number(total) }) : '';
 }
 
 async function testEntries(entries, { forceRetest = false } = {}) {
   if (testRunActive) {
-    await showAlert('A test run is already in progress.');
+    await showAlert(i18n.t('testRunning'));
     return;
   }
   if (entries.length === 0) return;
   const granted = await ensureHostPermission();
   if (!granted) {
-    await showAlert('Host permission was not granted, so link testing cannot run.');
+    await showAlert(i18n.t('permissionDenied'));
     return;
   }
 
@@ -676,7 +750,7 @@ async function testEntries(entries, { forceRetest = false } = {}) {
   let toTest = [...uniqueMap.keys()];
   if (!forceRetest) toTest = toTest.filter((u) => !resultsByUrl[u]);
   if (toTest.length === 0) {
-    await showAlert('Nothing to test (everything already has a result — use Retest to force).');
+    await showAlert(i18n.t('nothingTest'));
     return;
   }
 
@@ -712,8 +786,9 @@ async function testEntries(entries, { forceRetest = false } = {}) {
     el('liveNotice').hidden = true;
     el('btnStopScan').hidden = true;
     if (wasStopped) {
-      el('progress').textContent = `Stopped — ${done}/${total} tested`;
+      el('progress').textContent = i18n.t('stopped', { done: i18n.number(done), total: i18n.number(total) });
     }
+    maybeApplyPendingLanguage();
   }
 }
 
@@ -755,11 +830,11 @@ async function flagSelected() {
     // the unresolved defect recorded from the 2026-12-02 session. Whatever
     // the original cause was, it should never again be invisible.
     renderResultsTable();
-    await showAlert(`Flagging failed after ${flagged} bookmark(s): ${err.message}`);
+    await showAlert(i18n.t('flagError', { n: i18n.number(flagged), error: err.message }));
     return;
   }
   renderResultsTable();
-  await showAlert(`Flagged ${flagged} bookmark(s). (Skipped: not confirmed-broken or already flagged.)`);
+  await showAlert(i18n.t('flagged', { n: i18n.number(flagged) }));
 }
 
 async function unflagSelected() {
@@ -778,11 +853,11 @@ async function unflagSelected() {
     }
   } catch (err) {
     renderResultsTable();
-    await showAlert(`Unflagging failed after ${unflagged} bookmark(s): ${err.message}`);
+    await showAlert(i18n.t('unflagError', { n: i18n.number(unflagged), error: err.message }));
     return;
   }
   renderResultsTable();
-  await showAlert(`Unflagged ${unflagged} bookmark(s).`);
+  await showAlert(i18n.t('unflagged', { n: i18n.number(unflagged) }));
 }
 
 async function removeEntries(entries, reason) {
@@ -825,14 +900,14 @@ async function removeEntries(entries, reason) {
   updateSelectedCount();
   await loadBackupsList();
   if (failures.length > 0) {
-    await showAlert(`${removedIds.size} bookmark(s) removed; ${failures.length} failed (a backup covering all requested items was already created, so recovery is unaffected): ${failures.map((f) => f.error.message).join('; ')}`);
+    await showAlert(i18n.t('recoverResult', { n: i18n.number(removedIds.size), failed: i18n.number(failures.length), error: failures.map((f) => f.error.message).join('; ') }));
   }
 }
 
 async function removeSelected() {
   const entries = bookmarkEntries.filter((e) => selectedIds.has(e.id));
   if (entries.length === 0) return;
-  if (!(await showConfirm(`Remove ${entries.length} bookmark(s)? A backup will be created first and can be recovered from the Backups tab.`))) return;
+  if (!(await showConfirm(i18n.t('removeConfirm', { n: i18n.number(entries.length) })))) return;
   await removeEntries(entries, 'manual-remove');
 }
 
@@ -858,23 +933,23 @@ function renderDuplicates() {
       radio.value = entry.id;
       li.appendChild(radio);
       const label = document.createElement('span');
-      label.textContent = ` Keep — ${bk.folderPathString(entry)} / ${entry.title}`;
+      label.textContent = ` ${i18n.t('keep', { item: `${bk.folderPathString(entry)} / ${entry.title}` })}`;
       li.appendChild(label);
       ul.appendChild(li);
     }
     div.appendChild(ul);
 
     const btn = document.createElement('button');
-    btn.textContent = 'Remove all except kept';
+    btn.textContent = i18n.t('removeExcept');
     btn.addEventListener('click', async () => {
       const checked = ul.querySelector('input[type="radio"]:checked');
       if (!checked) {
-        await showAlert('Pick which copy to keep first.');
+        await showAlert(i18n.t('pickKeep'));
         return;
       }
       const keepId = checked.value;
       const toRemove = group.entries.filter((e) => e.id !== keepId);
-      if (!(await showConfirm(`Remove ${toRemove.length} duplicate(s), keeping the selected one?`))) return;
+      if (!(await showConfirm(i18n.t('removeDupConfirm', { n: i18n.number(toRemove.length) })))) return;
       await removeEntries(toRemove, 'duplicate-cleanup');
     });
     div.appendChild(btn);
@@ -937,7 +1012,7 @@ async function handleImportFile(file) {
   try {
     items = file.name.toLowerCase().endsWith('.json') ? importexport.parseJsonBackup(text) : importexport.parseNetscapeHtml(text);
   } catch (err) {
-    await showAlert(`Could not parse file: ${err.message}`);
+    await showAlert(i18n.t('parseError', { error: err.message }));
     return;
   }
   for (const item of items) {
@@ -946,18 +1021,18 @@ async function handleImportFile(file) {
   }
   reviewWorkspaceItems = await storage.reviewWorkspace.getAll();
   renderReviewWorkspace();
-  await showAlert(`Imported ${items.length} item(s) into the review workspace. Your live bookmarks were not changed.`);
+  await showAlert(i18n.t('reviewImported', { n: i18n.number(items.length) }));
 }
 
 function renderReviewWorkspace() {
   const container = el('reviewWorkspace');
   container.textContent = '';
   if (reviewWorkspaceItems.length === 0) {
-    container.textContent = 'Nothing imported yet.';
+    container.textContent = i18n.t('nothingImported');
     return;
   }
   const clearBtn = document.createElement('button');
-  clearBtn.textContent = 'Clear Review Workspace';
+  clearBtn.textContent = i18n.t('clearReview');
   clearBtn.addEventListener('click', async () => {
     await storage.reviewWorkspace.clear();
     reviewWorkspaceItems = [];
@@ -981,16 +1056,16 @@ async function loadBackupsList() {
   const container = el('backupsList');
   container.textContent = '';
   if (all.length === 0) {
-    container.textContent = 'No backups yet.';
+    container.textContent = i18n.t('noBackups');
     return;
   }
   for (const backup of all.slice().reverse()) {
     const div = document.createElement('div');
     const text = document.createElement('span');
-    text.textContent = `${new Date(backup.createdAt).toLocaleString()} — ${backup.reason} — ${backup.items.length} item(s) `;
+    text.textContent = `${i18n.date(new Date(backup.createdAt))} — ${backup.reason} — ${backup.items.length} `;
     div.appendChild(text);
     const btn = document.createElement('button');
-    btn.textContent = 'Recover';
+    btn.textContent = i18n.t('recover');
     btn.addEventListener('click', () => recoverBackup(backup));
     div.appendChild(btn);
     container.appendChild(div);
@@ -998,7 +1073,7 @@ async function loadBackupsList() {
 }
 
 async function recoverBackup(backup) {
-  if (!(await showConfirm(`Recreate ${backup.items.length} bookmark(s) from this backup? Title, URL, parent folder and position are restored on a best-effort basis — Chromium assigns new internal IDs and creation times.`))) return;
+  if (!(await showConfirm(i18n.t('recoverConfirm', { n: i18n.number(backup.items.length) })))) return;
   let recovered = 0;
   const failures = [];
   for (const item of backup.items) {
@@ -1017,7 +1092,7 @@ async function recoverBackup(backup) {
     // not watching DevTools would see a partial recovery with no
     // explanation at all. The backup record itself is untouched by this
     // (still recoverable again), but they should know it was partial.
-    await showAlert(`${recovered} bookmark(s) recovered; ${failures.length} failed: ${failures.map((f) => f.error.message).join('; ')}`);
+    await showAlert(i18n.t('recoverResult', { n: i18n.number(recovered), failed: i18n.number(failures.length), error: failures.map((f) => f.error.message).join('; ') }));
   }
 }
 
@@ -1039,6 +1114,10 @@ async function reloadBookmarksTree() {
 function wireEvents() {
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+  });
+
+  el('languageSelect').addEventListener('change', (e) => {
+    applyLanguage(e.target.value);
   });
 
   el('modeToggle').addEventListener('click', () => {
@@ -1134,7 +1213,7 @@ function wireEvents() {
   });
   el('btnTestFolder').addEventListener('click', async () => {
     if (!selectedFolder) {
-      await showAlert('Select a folder in the tree first.');
+      await showAlert(i18n.t('selectFolderFirst'));
       return;
     }
     // forceRetest so this genuinely retests a folder already tested before
@@ -1186,6 +1265,3 @@ function wireEvents() {
 }
 
 init();
-renderDonationFooter(document.getElementById('donationFooter'));
-renderAbout(el('aboutDialog'), { logoSrc: '../icons/icon128.png' });
-el('btnAbout').addEventListener('click', () => el('aboutDialog').showModal());

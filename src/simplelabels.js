@@ -5,21 +5,22 @@
 // labeled "Dead link — confirmed", even if someone changes linktest.js later
 // without touching this file.
 import { isConfirmedBroken } from './linktest.js';
+import { i18n } from './i18n.js';
 
 export function simpleStatus(result) {
-  if (!result) return { label: 'Not checked yet', explain: '' };
+  if (!result) return { label: i18n.t('notCheckedYet'), explain: '' };
 
   if (isConfirmedBroken(result)) {
     return {
-      label: 'Dead link — confirmed',
-      explain: 'Checked twice, including a full page load, before being marked dead.',
+      label: i18n.t('deadConfirmed'),
+      explain: i18n.t('deadConfirmedExplain'),
     };
   }
   if (result.classification === 'working') {
-    return { label: 'Working', explain: '' };
+    return { label: i18n.t('working'), explain: '' };
   }
   if (result.classification === 'redirected') {
-    return { label: 'Redirected', explain: 'This link forwards to a different address, but it works.' };
+    return { label: i18n.t('redirected'), explain: i18n.t('redirectedExplain') };
   }
   if (result.classification === 'skipped') {
     // Reason-specific: a bookmark can be skipped for several unrelated
@@ -31,22 +32,22 @@ export function simpleStatus(result) {
     // comment: it cannot identify every sensitive URL, only catch common,
     // recognizable patterns, and may occasionally flag a safe one.
     if (result.skipReason === 'unsupported-scheme') {
-      return { label: 'Not checked', explain: "This isn't a web address (http/https), so it was skipped automatically." };
+      return { label: i18n.t('notChecked'), explain: i18n.t('notCheckedScheme') };
     }
     if (result.skipReason === 'embedded-credentials') {
-      return { label: 'Not checked', explain: 'This link has a username/password built into it, so it was skipped automatically to avoid sending them.' };
+      return { label: i18n.t('notChecked'), explain: i18n.t('notCheckedCreds') };
     }
     if (result.skipReason === 'sensitive-url') {
-      return { label: 'Not checked', explain: `This looks like a password-reset, login, or one-time link (${result.skipDetail || 'pattern match'}), so it was skipped automatically.` };
+      return { label: i18n.t('notChecked'), explain: i18n.t('notCheckedSensitive', { detail: result.skipDetail || i18n.t('patternMatch') }) };
     }
-    return { label: 'Not checked', explain: 'This points to a local network address, so it was skipped automatically.' };
+    return { label: i18n.t('notChecked'), explain: i18n.t('notCheckedLocal') };
   }
 
   // other-error, connection-failed, or (defensively) an unconfirmed
   // not-found/gone — e.g. a timeout, a login wall, a rate limit, or a
   // temporary server problem. None of these are a confirmed dead link.
   return {
-    label: 'Could not verify',
-    explain: 'Could not confirm either way — this can happen with a timeout, a sign-in requirement, a rate limit, or a temporary server problem.',
+    label: i18n.t('couldNotVerify'),
+    explain: i18n.t('couldNotVerifyExplain'),
   };
 }

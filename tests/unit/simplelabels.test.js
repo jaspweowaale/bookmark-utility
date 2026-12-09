@@ -1,5 +1,14 @@
 import { test, assert, assertEqual } from '../harness.js';
 import { simpleStatus } from '../../src/simplelabels.js';
+import { i18n } from '../../src/i18n.js';
+
+// Pinned explicitly rather than left at the system/browser default: these
+// assertions check literal English text, and simplelabels.js reads the one
+// shared i18n singleton -- without this, running the suite in a browser
+// whose OS/UI locale happens to be Vietnamese would fail every assertion
+// below on a language mismatch, not a real regression. i18n.test.js is
+// what actually exercises the Vietnamese strings.
+i18n.setLanguage('en');
 
 test('simpleStatus: no result yet', () => {
   assertEqual(simpleStatus(null).label, 'Not checked yet');

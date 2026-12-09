@@ -1,0 +1,6 @@
+{
+  "appDesc": {
+    "message": "Tìm dấu trang trùng lặp và liên kết hỏng (404/410). Xử lý trên thiết bị, không thu thập dữ liệu đo lường.",
+    "description": "Extension description shown in chrome://extensions and the Chrome Web Store listing."
+  }
+}

@@ -1,11 +1,51 @@
 # Release Plan — Cross-Browser Compatibility & Distribution
 
-**Status: planning only.** Nothing in this document has been acted on.
-No store account has been created, no package has been built, nothing has
-been published or pushed anywhere. This is a separate workstream from
-functional/security verification and does not imply the extension is
-ready, finished, or about to be released. Current version: 0.1.0,
-unpublished, git-tracked locally only.
+**Status: SUPERSEDED BY ACTUAL RELEASE. Read this section first, the rest
+of this document is historical pre-release planning kept for context.**
+
+**Actual status as of 2026-12-09, current version 0.1.4:**
+- **GitHub**: repo `jaspweowaale/bookmark-utility` is **public**, MIT
+  licensed (`LICENSE` present, resolving decision #1 below). Releases
+  `v0.1.0` through `v0.1.4` tagged and published, each with both
+  distribution zips attached.
+- **Chrome Web Store**: item `bfahgnooieoofmmnoaeacpoflppnmcbe`,
+  publisher `83b0266d-ce85-4c40-82bf-6ee3fd4e43b1` — **v0.1.3 PUBLISHED
+  at 100%** (confirmed via `status` API 2026-12-09); v0.1.4
+  upload/publish is a same-day separate action, see
+  [[project_chromium_bookmark_manager_v014_release_closeout_20261209]]
+  for the current submission state. Store listing screenshots/description
+  are a manual Developer Dashboard step — see
+  `dist\store-assets\cws-listing-draft.md`.
+- **Microsoft Edge Add-ons**: decision #2 below (Chrome vs Edge vs both)
+  was resolved as **Chrome-only** — Edge was never submitted. Edge users
+  install the same unpacked extension or (per `tests\EDGE_COMPATIBILITY.md`)
+  it runs identically on branded Edge; just not listed on Edge's own store.
+- **HolisticData.com**: live at `https://holisticdata.com/bookmark-utility/`,
+  download/release links point at the current GitHub release.
+- **Package contents** (decision #3): resolved as a trimmed per-distribution
+  zip (`bookmark-utility-extension-vX.Y.Z.zip` /
+  `-portable-vX.Y.Z.zip`), not the whole repo — built by
+  `package-release.ps1`.
+- Decision #4 (timing) is moot — this already shipped.
+
+**v0.1.5 update (2026-12-09): Vietnamese localization.** Both distributions
+now support English/Vietnamese (System default / English / Tiếng Việt),
+selectable from a header dropdown in the dashboard and portable UI, shared
+by the popup via the same persisted preference. Browser-level extension
+metadata (name/description shown in chrome://extensions) follows
+`_locales/en` and `_locales/vi` via `default_locale`. Vietnamese strings are
+a source-informed draft (see the localization handoff's VN_STYLE_GUIDE) —
+not independently native-reviewed; flag for a native pass before relying on
+it for anything legally sensitive (e.g. the CWS listing text). GitHub
+release and portable/extension zips for v0.1.5 are built; CWS submission is
+unchanged (still v0.1.3 published — no new submission made as part of this
+work, per standing authorization boundary).
+
+Everything below this point describes the **pre-release planning state**
+(current version read "0.1.0, unpublished" at the time it was written) and
+is kept only as the original research record (license options considered,
+store-requirement research, cross-browser/OS compatibility findings) — not
+a live checklist.
 
 **Non-negotiable constraint (confirmed, not changed by anything below):**
 the extension is fully local — no backend, no hosted processing service,
@@ -251,6 +291,89 @@ setting that one value, no other file changes.
 - Both stores' core concern is non-disclosure or deceptive framing ("is
   Google/Microsoft the fundraiser?") — not a concern here, since the link
   text makes no such claim and simply says "Support on Ko-fi."
+
+## 7a. Chrome Web Store release automation (built 2026-12-07)
+
+**v0.1.1 submitted 2026-12-07, verified via API not assumed:**
+- `fetchStatus` shows `publishedItemRevisionStatus` (v0.1.0, `PUBLISHED`,
+  100% rollout — unchanged, still live) **and** a new
+  `submittedItemRevisionStatus` (v0.1.1, `PENDING_REVIEW`, 100%). Upload
+  response reported `crxVersion: "0.1.1"` and `uploadState: "SUCCEEDED"`.
+  Publish response reported `state: "PENDING_REVIEW"`. All three pieces
+  of evidence agree — treated as confirmed, not just a 2xx assumed to
+  mean success.
+
+**Reusable script**: `N:\scripts\cws_release.py` — `status`/`upload`/
+`publish` against the Chrome Web Store API v2, parameterized by `--key
+--publisher --item` (`--zip`/`--expect-version` for upload), so any
+future Frog Utilities item reuses this same script with its own IDs.
+Shares the service-account key and auth approach recorded in
+[[project_chromium_bookmark_manager_cws_api_access_20261205]].
+
+**Upload endpoint — use the documented one exactly** (per
+https://developer.chrome.com/docs/webstore/using-api):
+```
+POST https://chromewebstore.googleapis.com/upload/v2/publishers/{pub}/items/{item}:upload
+```
+Raw zip bytes as the POST body, `Authorization: Bearer <token>` only —
+**no JSON wrapping, no base64, no separate metadata call.** An earlier
+attempt guessing at a JSON/base64 body against the plain (non-`/upload/`)
+`:upload` path got a `400 INVALID_ARGUMENT`; a second guess (JSON+base64)
+got an ambiguous empty `200` that did *not* actually create a revision —
+neither was real success. Only the documented `/upload/v2/...` raw-body
+endpoint actually works. The upload response's `uploadState` enum value
+on success is **`"SUCCEEDED"`**, not `"SUCCESS"` — don't assume the
+obvious string. `publish` itself stays on the plain `/v2/...:publish`
+path (JSON body, unaffected by the upload fix).
+
+**Known execution constraint**: the JWT signing step needs `openssl`,
+which is **not present on either Windows machine** (`jaspe`/`JOW`) in
+this environment. Run the script via `ssh hermes` (Bob's Mac, LibreSSL
+present) against the NAS-mirrored path
+`/Users/bob/mnt/claudecode/scripts/cws_release.py` — the key file and
+any zip under `N:\` are reachable at the same mirrored path. Do not
+attempt this from a Windows PowerShell session directly.
+
+```
+ssh hermes "/usr/bin/python3 /Users/bob/mnt/claudecode/scripts/cws_release.py status \
+  --key /Users/bob/mnt/claudecode/Secrets/Infrastructure/holistic-data-publishing-696b3b2a74a5.json \
+  --publisher 83b0266d-ce85-4c40-82bf-6ee3fd4e43b1 \
+  --item bfahgnooieoofmmnoaeacpoflppnmcbe"
+```
+
+`upload` adds `--zip <path> --expect-version <X.Y.Z>` (fails loudly if
+the reported `crxVersion` doesn't match); `publish` takes no extra
+flags. Both `upload` and `publish` are real, user-visible writes against
+a live store listing — require explicit authorization for the specific
+submission before running either, every time, regardless of how routine
+past approvals were.
+
+**Future-release checklist (any Frog Utilities CWS item):**
+1. Run `status` first — confirm no revision is already `PENDING_REVIEW`
+   before uploading a new one.
+2. Get explicit go-ahead for the specific version being submitted.
+3. Run `upload --expect-version <X.Y.Z>` with the built+hash-verified
+   release zip; confirm `uploadState: "SUCCEEDED"` and the matching
+   `crxVersion` in its own response.
+4. Run `publish` (only after step 3's upload is confirmed, not merely
+   attempted).
+5. Run `status` again and confirm a new `submittedItemRevisionStatus`
+   (or updated `publishedItemRevisionStatus`) with the right version and
+   state appears — record the result (version, state, date). Don't infer
+   success from any single call's 2xx in isolation.
+
+**v0.1.2 submitted 2026-12-08, verified via API not assumed:**
+- Checksum/size of `dist\bookmark-utility-extension-v0.1.2.zip` confirmed
+  against the approved values (62,865 bytes,
+  `8B2AC2BDB222BBD5BEC115FC35997FDA70814EE333F37C6C14AEED5F960FDF0A`)
+  before upload. Pre-submission `status` confirmed v0.1.1 still
+  `PUBLISHED` at 100% with no existing `submittedItemRevisionStatus`.
+- `upload --expect-version 0.1.2` reported `crxVersion: "0.1.2"` and
+  `uploadState: "SUCCEEDED"`. `publish` reported `state: "PENDING_REVIEW"`.
+  Final `fetchStatus` shows `publishedItemRevisionStatus` (v0.1.1,
+  `PUBLISHED`, 100% — unchanged, still live) **and**
+  `submittedItemRevisionStatus` (v0.1.2, `PENDING_REVIEW`, 100%). All
+  three pieces of evidence agree.
 
 ## Summary table
 
