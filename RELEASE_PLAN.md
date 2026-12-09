@@ -9,13 +9,17 @@ of this document is historical pre-release planning kept for context.**
   `v0.1.0` through `v0.1.4` tagged and published, each with both
   distribution zips attached.
 - **Chrome Web Store**: item `bfahgnooieoofmmnoaeacpoflppnmcbe`,
-  publisher `83b0266d-ce85-4c40-82bf-6ee3fd4e43b1` — **v0.1.3 PUBLISHED
-  at 100%** (confirmed via `status` API 2026-12-09); v0.1.4
-  upload/publish is a same-day separate action, see
-  [[project_chromium_bookmark_manager_v014_release_closeout_20261209]]
-  for the current submission state. Store listing screenshots/description
-  are a manual Developer Dashboard step — see
-  `dist\store-assets\cws-listing-draft.md`.
+  publisher `83b0266d-ce85-4c40-82bf-6ee3fd4e43b1` — **v0.1.4 PUBLISHED at
+  100%**; **v0.1.5 submitted 2026-12-09, PENDING_REVIEW** (confirmed via
+  `status` API: `publishedItemRevisionStatus` v0.1.4/100% unchanged,
+  `submittedItemRevisionStatus` v0.1.5/PENDING_REVIEW — both present,
+  upload reported `uploadState: SUCCEEDED`, publish reported
+  `state: PENDING_REVIEW`). Store listing text/screenshots are NOT updated
+  by this submission — no public API for listing content; still a manual
+  Developer Dashboard step. See `dist\store-assets\cws-listing-draft.md`
+  (English, now mentions the Vietnamese interface) and
+  `cws-listing-draft-vi.md` (Vietnamese draft) — both drafts only, pending
+  a native Vietnamese review before pasting into the dashboard.
 - **Microsoft Edge Add-ons**: decision #2 below (Chrome vs Edge vs both)
   was resolved as **Chrome-only** — Edge was never submitted. Edge users
   install the same unpacked extension or (per `tests\EDGE_COMPATIBILITY.md`)
@@ -37,9 +41,17 @@ metadata (name/description shown in chrome://extensions) follows
 a source-informed draft (see the localization handoff's VN_STYLE_GUIDE) —
 not independently native-reviewed; flag for a native pass before relying on
 it for anything legally sensitive (e.g. the CWS listing text). GitHub
-release and portable/extension zips for v0.1.5 are built; CWS submission is
-unchanged (still v0.1.3 published — no new submission made as part of this
-work, per standing authorization boundary).
+release and portable/extension zips for v0.1.5 were built and published;
+CWS: v0.1.5 submitted 2026-12-09 (same already-built, already-published
+zip — sha256 `6b6216db...`, verified byte-identical to the GitHub release
+asset before upload, no rebuild), `PENDING_REVIEW`, v0.1.4 stays published
+meanwhile. **Store listing text/screenshots were not touched** — the CWS
+API has no listing-content endpoint; updating the description to mention
+Vietnamese, and adding/swapping screenshots to show the Vietnamese
+interface, both require the manual Developer Dashboard "Store listing"
+tab (drafts ready in `dist\store-assets\cws-listing-draft.md` /
+`cws-listing-draft-vi.md` and `dist\store-assets\vi-extension-dashboard.png`
+/ `vi-portable-dashboard.png`).
 
 Everything below this point describes the **pre-release planning state**
 (current version read "0.1.0, unpublished" at the time it was written) and
