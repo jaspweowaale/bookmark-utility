@@ -38,11 +38,11 @@
     <div class="counters" id="counters"></div>
     <div class="scan-controls">
       <button id="btnScan" class="btn-primary" data-i18n="scanDead">Scan for Dead Links</button>
-      <button id="btnStopScan" hidden data-i18n="stop">Stop Scan</button>
       <button id="btnRetestSelected" data-i18n="retestSelected">Retest Selected</button>
       <button id="btnRetestFailed" class="advanced-only" data-i18n="retestFailed">Retest Failed</button>
       <span class="progress" id="progress"></span>
     </div>
+    <div id="scanBar" class="scan-bar" hidden></div>
     <div class="simple-only scan-filters">
       <label><input type="checkbox" id="simpleDeadOnlyFilter"> <span data-i18n="deadOnly">Show dead links only</span></label>
       <label><input type="checkbox" id="simpleDupOnlyFilter"> <span data-i18n="dupOnly">Show duplicates only</span></label>

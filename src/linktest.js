@@ -279,7 +279,11 @@ export function isExcludedAsBroken(result, manualRecord) {
 
 // entries: [{ url, ... }]. onResult(entry, result) is called as each completes.
 // shouldStop() is polled between dispatches so callers can cancel a run.
-export function runLinkTests(entries, { concurrency = 5, perDomainLimit = 2, timeoutMs = 10000, onResult = () => {}, shouldStop = () => false } = {}) {
+// `onStart(entry)` (optional) fires the instant a request is dispatched --
+// before any network activity happens, not when it completes -- so a caller
+// can show "currently checking: <url>" live scan-activity text. Purely
+// additive: defaults to a no-op, so every existing caller is unaffected.
+export function runLinkTests(entries, { concurrency = 5, perDomainLimit = 2, timeoutMs = 10000, onResult = () => {}, onStart = () => {}, shouldStop = () => false } = {}) {
   return new Promise((resolve) => {
     const queue = entries.slice();
     const hostActive = new Map();
@@ -335,6 +339,7 @@ export function runLinkTests(entries, { concurrency = 5, perDomainLimit = 2, tim
         const h = hostOf(entry.url);
         hostActive.set(h, (hostActive.get(h) || 0) + 1);
         active++;
+        onStart(entry);
         testOneUrl(entry.url, { timeoutMs, stopSignal: stopController.signal })
           .then((result) => {
             // Discard anything resolving after stop was requested --

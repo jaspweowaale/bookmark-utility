@@ -13,6 +13,8 @@ import { renderDonationFooter } from '../src/donation.js';
 import { renderAbout } from '../src/about.js';
 import * as foldertree from '../src/foldertree.js';
 import { i18n } from '../src/i18n.js';
+import { createScanProgress, recordScanResult } from '../src/scanprogress.js';
+import { buildScanBar } from '../src/scanbar.js';
 
 const STATUS_KEYS = {
   working: 'working',
@@ -110,6 +112,10 @@ let editingEntryId = null; // id of the single row currently in edit mode, or nu
 let sortColumn = null; // null | 'title' | 'folder' | 'url' | 'status' | 'manual'
 let sortDirection = null; // null | 'asc' | 'desc' -- table display order only, see renderResultsTable()
 let pendingLanguage = null; // a language change requested while busy (scan/edit) -- applied once idle, see maybeApplyPendingLanguage()
+let scanProgress = null; // current src/scanprogress.js state object for the in-progress/last-finished scan, or null before any scan has run
+let scanActivityUrl = null; // URL most recently dispatched (not yet necessarily completed), for the scan bar's "currently checking" line
+let scanTickInterval = null; // re-renders the scan bar's elapsed-time text on a timer, since onResult alone can go quiet for seconds on a slow/hung request
+let updateScanBar = null; // set once in boot() by buildScanBar()
 
 // A scan in progress or an in-progress row edit are the only states where
 // swapping every rendered string mid-action could plausibly confuse or
@@ -841,6 +847,20 @@ function updateProgress(done, total) {
   el('progress').textContent = total > 0 ? i18n.t('progress', { done: i18n.number(done), total: i18n.number(total) }) : '';
 }
 
+// Disables every bulk scan-starting control while a scan is active, so a
+// second click can't even reach the scanActive guard above -- previously
+// the guard caught it (no double-run ever actually happened) but the click
+// still produced an interruptive inline message. Per-row Retest buttons are
+// intentionally left alone: a full table re-render per button would be
+// needed to disable all of them too, and the existing guard already
+// prevents any real conflict.
+function setScanButtonsDisabled(disabled) {
+  el('btnScan').disabled = disabled;
+  el('btnRetestSelected').disabled = disabled;
+  el('btnRetestFailed').disabled = disabled;
+  el('btnRetestFolder').disabled = disabled;
+}
+
 async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) {
   if (scanActive) {
     el('progress').textContent = i18n.t('scanRunning');
@@ -859,8 +879,18 @@ async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) 
   updateProgress(done, total);
   scanActive = true;
   scanStopRequested = false;
-  el('btnStopScan').hidden = false;
-  el('btnScan').disabled = true;
+  setScanButtonsDisabled(true);
+
+  scanProgress = createScanProgress(total);
+  scanActivityUrl = null;
+  updateScanBar({ progress: scanProgress, status: 'scanning', activityUrl: null });
+  clearInterval(scanTickInterval);
+  // onResult alone goes quiet for the full per-request timeout if a request
+  // hangs (nothing fires in between) -- this keeps the elapsed-time text
+  // ticking regardless, so the bar never looks frozen/stuck mid-scan.
+  scanTickInterval = setInterval(() => {
+    updateScanBar({ progress: scanProgress, status: 'scanning', activityUrl: scanActivityUrl });
+  }, 250);
   // Measured, not assumed: a full renderResultsTable() rebuilds every row
   // in the DOM (3,200 rows in real-world testing), and the ORIGINAL code
   // called it on every single completed result. Against a 2,200-URL
@@ -879,11 +909,16 @@ async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) 
     await linktest.runLinkTests(
       toTest.map((url) => ({ url })),
       {
+        onStart: (entry) => {
+          scanActivityUrl = entry.url;
+        },
         onResult: (entry, result) => {
           resultsByUrl[entry.url] = result;
           storage.results.put(result);
+          recordScanResult(scanProgress, result);
           done++;
           updateProgress(done, total);
+          updateScanBar({ progress: scanProgress, status: 'scanning', activityUrl: scanActivityUrl });
           const now = performance.now();
           if (now - lastRenderAt >= RENDER_THROTTLE_MS) {
             lastRenderAt = now;
@@ -900,20 +935,22 @@ async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) 
       }
     );
   } finally {
+    // Read before resetting below, so the stopped-vs-completed distinction
+    // in the bar's status text reflects what actually happened this run.
+    const wasStopped = scanStopRequested;
     renderResultsTable();
     renderCounters();
     renderCollectionStatus();
     scanActive = false;
     scanStopRequested = false;
-    el('btnStopScan').hidden = true;
-    el('btnScan').disabled = false;
+    setScanButtonsDisabled(false);
+    clearInterval(scanTickInterval);
+    scanTickInterval = null;
+    updateScanBar({ progress: scanProgress, status: wasStopped ? 'stopped' : 'completed', activityUrl: null });
+    scanActivityUrl = null;
     maybeApplyPendingLanguage();
   }
 }
-
-el('btnStopScan').addEventListener('click', () => {
-  scanStopRequested = true;
-});
 
 function downloadFile(filename, content, mime) {
   const blob = new Blob([content], { type: mime });
@@ -1203,6 +1240,10 @@ async function boot() {
   applyMode();
   renderDonationFooter(document.getElementById('donationFooter'));
   renderAbout(el('aboutDialog'), { logoSrc: '/icons/icon128.png' });
+  updateScanBar = buildScanBar(el('scanBar'), {
+    frogIconSrc: '/icons/icon48.png',
+    onStopClick: () => { scanStopRequested = true; },
+  });
 }
 
 boot();

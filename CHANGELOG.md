@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1.6 (in development — Stage 1: scan visibility and usability)
+
+- **Added a persistent frog progress bar for scans, both distributions.**
+  Starting a scan now shows a horizontal progress indicator — reusing the
+  existing branded frog icon, anchored to the growing edge of the fill so it
+  moves continuously with the bar rather than jumping — alongside the live
+  percentage, completed/total count, a breakdown of skipped/failed/timed-out
+  results, an elapsed-time counter, and the URL currently being checked. In
+  the browser extension, the bar lives outside the tab area so it (and its
+  own Stop Scan button) stay visible and usable no matter which tab is
+  active, fixing a real gap where switching away from the Results tab
+  during a scan previously hid the only way to stop it. A finished scan
+  stays visibly distinguished as "Completed" or, if anything was dead,
+  failed, or timed out, "Completed — N issue(s) found", rather than
+  disappearing immediately; a stopped scan is shown separately from both.
+  Supports light/dark mode and respects `prefers-reduced-motion` (disables
+  the fill's width transition). All bulk scan-starting buttons (Scan All
+  Bookmarks, Scan This Folder, Scan Selected Bookmarks, Retest Failed, and
+  the portable equivalents) are now disabled while a scan is active, instead
+  of only being blocked after the fact with an interruptive message. No
+  simulated progress — every number reflects real results as they complete.
+- **Renamed several buttons for clarity, both distributions where shared.**
+  "Test All" → "Scan All Bookmarks", "Test Selected Folder" → "Scan This
+  Folder", "Retest Selected" → "Scan Selected Bookmarks" (this label is
+  shared by the extension's and portable's own equivalent buttons),
+  "Deselect All" → "Clear Selection" (matching wording the portable app
+  already used for its own Clear Selection button), "Remove Selected" →
+  "Delete Selected Bookmarks". No behavior changed — the distinction
+  between confirmed-dead and uncertain results, deletion confirmations, and
+  automatic backups are all unaffected.
+
 ## 0.1.5
 
 - **Added Vietnamese localization, both distributions.** A new language

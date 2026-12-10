@@ -4,6 +4,7 @@ import './unit/foldertree.test.js';
 import './unit/i18n.test.js';
 import './unit/importexport.test.js';
 import './unit/linktest.test.js';
+import './unit/scanprogress.test.js';
 import './unit/simplelabels.test.js';
 import { report } from './harness.js';
 

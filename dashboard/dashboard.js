@@ -8,6 +8,8 @@ import { renderDonationFooter } from '../src/donation.js';
 import { renderAbout } from '../src/about.js';
 import * as foldertree from '../src/foldertree.js';
 import { i18n } from '../src/i18n.js';
+import { createScanProgress, recordScanResult } from '../src/scanprogress.js';
+import { buildScanBar } from '../src/scanbar.js';
 
 const STATUS_KEYS = {
   working: 'working',
@@ -47,6 +49,10 @@ let editingEntryId = null; // id of the single row currently in edit mode, or nu
 let sortColumn = null; // null | 'title' | 'folder' | 'url' | 'status' | 'manual'
 let sortDirection = null; // null | 'asc' | 'desc' -- table display order only, see renderResultsTable()
 let pendingLanguage = null; // a language change requested while busy (scan/edit/modal) -- applied once idle, see maybeApplyPendingLanguage()
+let scanProgress = null; // current src/scanprogress.js state object for the in-progress/last-finished scan, or null before any scan has run
+let scanActivityUrl = null; // URL most recently dispatched (not yet necessarily completed), for the scan bar's "currently checking" line
+let scanTickInterval = null; // re-renders the scan bar's elapsed-time text on a timer, since onResult alone can go quiet for seconds on a slow/hung request
+let updateScanBar = null; // set once in init() by buildScanBar()
 
 const el = (id) => document.getElementById(id);
 
@@ -191,6 +197,10 @@ async function init() {
   renderDonationFooter(document.getElementById('donationFooter'));
   renderAbout(el('aboutDialog'), { logoSrc: '../icons/icon128.png' });
   el('btnAbout').addEventListener('click', () => el('aboutDialog').showModal());
+  updateScanBar = buildScanBar(el('scanBar'), {
+    frogIconSrc: '../icons/icon48.png',
+    onStopClick: () => { stopRequested = true; },
+  });
   wireEvents();
 }
 
@@ -731,6 +741,20 @@ function updateProgress(done, total) {
   el('progress').textContent = total > 0 ? i18n.t('progress', { done: i18n.number(done), total: i18n.number(total) }) : '';
 }
 
+// Disables every bulk scan-starting control while a scan is active, so a
+// second click can't even reach the testRunActive guard in testEntries() --
+// previously the guard caught it (no double-run ever actually happened) but
+// the click still produced an interruptive "a test run is already in
+// progress" alert. Per-row Retest buttons are intentionally left alone: a
+// full table re-render per button would be needed to disable all of them
+// too, and the existing guard+alert already prevents any real conflict.
+function setScanButtonsDisabled(disabled) {
+  el('btnTestAll').disabled = disabled;
+  el('btnTestFolder').disabled = disabled;
+  el('btnTestSelected').disabled = disabled;
+  el('btnRetestFailed').disabled = disabled;
+}
+
 async function testEntries(entries, { forceRetest = false } = {}) {
   if (testRunActive) {
     await showAlert(i18n.t('testRunning'));
@@ -757,22 +781,38 @@ async function testEntries(entries, { forceRetest = false } = {}) {
   testRunActive = true;
   stopRequested = false;
   el('liveNotice').hidden = false;
-  el('btnStopScan').hidden = false;
+  setScanButtonsDisabled(true);
   let done = 0;
   const total = toTest.length;
   updateProgress(done, total);
+
+  scanProgress = createScanProgress(total);
+  scanActivityUrl = null;
+  updateScanBar({ progress: scanProgress, status: 'scanning', activityUrl: null });
+  clearInterval(scanTickInterval);
+  // onResult alone goes quiet for the full per-request timeout if a request
+  // hangs (nothing fires in between) -- this keeps the elapsed-time text
+  // ticking regardless, so the bar never looks frozen/stuck mid-scan.
+  scanTickInterval = setInterval(() => {
+    updateScanBar({ progress: scanProgress, status: 'scanning', activityUrl: scanActivityUrl });
+  }, 250);
 
   try {
     await linktest.runLinkTests(
       toTest.map((url) => ({ url })),
       {
+        onStart: (entry) => {
+          scanActivityUrl = entry.url;
+        },
         onResult: (entry, result) => {
           resultsByUrl[entry.url] = result;
           storage.results.put(result);
+          recordScanResult(scanProgress, result);
           done++;
           updateProgress(done, total);
           updateRowDisplay(entry.url);
           maybeAutoRemove(entry.url, result);
+          updateScanBar({ progress: scanProgress, status: 'scanning', activityUrl: scanActivityUrl });
         },
         shouldStop: () => stopRequested,
       }
@@ -784,7 +824,11 @@ async function testEntries(entries, { forceRetest = false } = {}) {
     testRunActive = false;
     stopRequested = false;
     el('liveNotice').hidden = true;
-    el('btnStopScan').hidden = true;
+    setScanButtonsDisabled(false);
+    clearInterval(scanTickInterval);
+    scanTickInterval = null;
+    updateScanBar({ progress: scanProgress, status: wasStopped ? 'stopped' : 'completed', activityUrl: null });
+    scanActivityUrl = null;
     if (wasStopped) {
       el('progress').textContent = i18n.t('stopped', { done: i18n.number(done), total: i18n.number(total) });
     }
@@ -1208,9 +1252,6 @@ function wireEvents() {
   });
 
   el('btnTestAll').addEventListener('click', () => testEntries(bookmarkEntries));
-  el('btnStopScan').addEventListener('click', () => {
-    stopRequested = true;
-  });
   el('btnTestFolder').addEventListener('click', async () => {
     if (!selectedFolder) {
       await showAlert(i18n.t('selectFolderFirst'));

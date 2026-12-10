@@ -74,6 +74,42 @@ h3 { font-size: 12px; margin: 0 0 6px; }
 .scan-filters { display: flex; gap: 18px; margin-bottom: 8px; font-size: 12px; }
 .progress { font-size: 12px; color: #444; margin-left: 4px; }
 
+/* Persistent scan-status bar -- see src/scanbar.js for the status/issues
+   state machine. Lives inside the (already always-visible once revealed)
+   step-scan card, not inside a tab that can be hidden -- unlike the
+   extension, the portable UI has no tab-switching-away-from-scan problem,
+   but still gets the same frog progress fill, breakdown counts, elapsed
+   timer and current-activity text as the extension. */
+.scan-bar { margin-bottom: 10px; padding: 10px 14px; border: 1px solid #cfe8d1; border-radius: 6px; background: #eef9ef; }
+.scan-bar[hidden] { display: none; }
+.frog-progress { display: flex; align-items: center; gap: 10px; }
+.frog-progress-track { position: relative; flex: 1; height: 24px; border-radius: 12px; background: #d7e8da; overflow: visible; }
+.frog-progress-fill {
+  position: relative;
+  height: 100%;
+  width: 0%;
+  min-width: 24px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #2f8f3f, #4caf50);
+  transition: width 0.3s ease;
+}
+.frog-progress-frog { position: absolute; right: -11px; top: 50%; width: 26px; height: 26px; transform: translateY(-50%); filter: drop-shadow(0 1px 1px rgba(0,0,0,0.25)); }
+.frog-progress-percent { font-size: 12px; font-weight: 600; min-width: 34px; text-align: right; color: #2f6b36; }
+
+.scan-bar-info { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 12px; color: #2f6b36; align-items: center; }
+.scan-bar-status { font-weight: 600; }
+.scan-bar-activity { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 360px; color: #4a7a4e; }
+.scan-bar-stop { margin-left: auto; padding: 5px 10px; cursor: pointer; }
+
+.scan-bar[data-status="stopped"] { background: #fdeee0; border-color: #f0c99a; }
+.scan-bar[data-status="stopped"] .scan-bar-info, .scan-bar[data-status="stopped"] .scan-bar-status { color: #9a5b00; }
+.scan-bar[data-status="completed"][data-issues="true"] { background: #fdf3e0; border-color: #f0d99a; }
+.scan-bar[data-status="completed"][data-issues="true"] .scan-bar-status { color: #9a6a00; }
+
+@media (prefers-reduced-motion: reduce) {
+  .frog-progress-fill { transition: none; }
+}
+
 .selection-note { color: #555; font-size: 12px; margin: 0 0 8px; }
 
 /* Sticky so Export Selected/Delete Selected/Clear Selection/Undo stay
@@ -245,6 +281,15 @@ body[data-mode="advanced"] .simple-only { display: none !important; }
   .counters .stat-label { color: #9aa0a6; }
 
   .scan-defaults-note, .progress, .selection-note, .count-badge { color: #9aa0a6; }
+
+  .scan-bar { background: #16271a; border-color: #1f3d26; }
+  .frog-progress-track { background: #223328; }
+  .scan-bar-info, .scan-bar-status, .frog-progress-percent { color: #8fd49c; }
+  .scan-bar-activity { color: #7ab586; }
+  .scan-bar[data-status="stopped"] { background: #3a2a12; border-color: #5a4418; }
+  .scan-bar[data-status="stopped"] .scan-bar-info, .scan-bar[data-status="stopped"] .scan-bar-status { color: #f0b35c; }
+  .scan-bar[data-status="completed"][data-issues="true"] { background: #3a3012; border-color: #5a4a18; }
+  .scan-bar[data-status="completed"][data-issues="true"] .scan-bar-status { color: #f0c95c; }
 
   .action-bar { background: #1c2733; border-color: #2d3a47; }
   .action-bar #selectedCount { color: #e8e8e8; }

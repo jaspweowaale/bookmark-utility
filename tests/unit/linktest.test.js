@@ -251,6 +251,31 @@ test('runLinkTests: stop requested while requests are in flight still resolves o
   }
 });
 
+test('runLinkTests: onStart fires once per entry, before onResult, for live "currently checking" UI', async () => {
+  const original = window.fetch;
+  window.fetch = async () => {
+    await new Promise((r) => setTimeout(r, 5));
+    return { status: 200, url: 'http://a.example.com/', redirected: false, body: { cancel: () => {} } };
+  };
+  try {
+    const started = [];
+    const finished = [];
+    await runLinkTests(
+      [{ url: 'http://a.example.com/' }, { url: 'http://b.example.com/' }],
+      {
+        concurrency: 5,
+        perDomainLimit: 5,
+        onStart: (e) => started.push(e.url),
+        onResult: (e) => finished.push(e.url),
+      }
+    );
+    assertEqual(started.sort(), ['http://a.example.com/', 'http://b.example.com/']);
+    assertEqual(finished.sort(), ['http://a.example.com/', 'http://b.example.com/']);
+  } finally {
+    window.fetch = original;
+  }
+});
+
 test('runLinkTests: stop requested with nothing in flight resolves immediately', async () => {
   const donePromise = runLinkTests([], { shouldStop: () => true });
   let timedOut = false;

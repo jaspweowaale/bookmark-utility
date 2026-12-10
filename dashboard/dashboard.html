@@ -28,6 +28,7 @@
 <div id="liveNotice" class="notice" hidden data-i18n="liveNotice">
   Testing is running. Keep this tab open — testing stops if it's closed, but completed results are saved, so reopening and resuming will not re-test URLs already done.
 </div>
+<div id="scanBar" class="scan-bar" hidden></div>
 
 <main>
   <section id="tab-results" class="tab-panel active">
@@ -54,7 +55,6 @@
           <select id="statusFilter" multiple size="1" class="advanced-only"></select>
           <label class="simple-only"><input type="checkbox" id="simpleDeadOnlyFilter"> <span data-i18n="deadOnly">Show dead links only</span></label>
           <button id="btnTestAll" data-i18n="testAll">Test All</button>
-          <button id="btnStopScan" hidden data-i18n="stop">Stop Scan</button>
           <button id="btnTestFolder" data-i18n="testFolder">Test Selected Folder</button>
           <button id="btnTestSelected" data-i18n="retestSelected">Retest Selected</button>
           <button id="btnRetestFailed" class="advanced-only" data-i18n="retestFailed">Retest Failed</button>
