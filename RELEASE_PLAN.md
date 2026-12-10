@@ -32,6 +32,23 @@ of this document is historical pre-release planning kept for context.**
   `package-release.ps1`.
 - Decision #4 (timing) is moot — this already shipped.
 
+**Actual status as of 2026-12-10, current version 0.1.5 (update, not a
+rewrite of the 2026-12-09 block above):**
+- **Chrome Web Store**: re-checked via the same read-only `status` API
+  call (`N:\scripts\cws_release.py status`, via `ssh hermes`) — **v0.1.5 is
+  now `PUBLISHED` at 100% deployment**. There is no
+  `submittedItemRevisionStatus` in the response at all, meaning the
+  review that was `PENDING_REVIEW` on 2026-12-09 has completed and gone
+  live; nothing else changed (no new upload/publish performed this
+  check — read-only only).
+- **v0.1.6 Stage 1 (scan visibility/usability) is in development, not
+  released.** Committed locally only: git HEAD `103516d` ("v0.1.6 Stage 1:
+  persistent frog scan-progress bar + button rename"), working tree
+  otherwise clean. No tag, no GitHub push, no rebuild of the distributable
+  zips, no website/CWS changes for this work yet. See
+  `HANDOVER_20261210.md` for the full handover record (machine move,
+  laptop→desktop) and the planned Stage 2/3/4 roadmap.
+
 **v0.1.5 update (2026-12-09): Vietnamese localization.** Both distributions
 now support English/Vietnamese (System default / English / Tiếng Việt),
 selectable from a header dropdown in the dashboard and portable UI, shared
