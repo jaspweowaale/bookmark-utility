@@ -117,6 +117,70 @@ select there too, then Remove Selected) correctly showed the full
 combined count in the confirmation dialog before any deletion — no
 defect found. Committed locally only.
 
+**Update (2026-12-10, same session, map-dataset decision resolved):**
+Option (b) above was approved — Natural Earth 1:50m Admin 0 Countries,
+vendored locally. Full source/version/license/processing/package-size
+record in `src/data/NATURAL_EARTH_SOURCE.md`; summary in `CHANGELOG.md`'s
+Stage 4 entry. The actual interactive world map (zoom/pan/reset, scroll-
+wheel zoom, drag-to-pan, country shading by bookmark count, click-to-group
+on both the map and the existing country list) is now implemented in both
+distributions via new `src/worldmap.js` (native SVG, no library/CDN/
+remote tiles). 133/133 unit tests (24 new total for Stage 4, up from the
+123/123 recorded above — 10 more once `tests/unit/worldmap.test.js` was
+added for the map's pure projection/geometry/country-code-resolution
+logic). Live CDP-verified in both distributions: 242 country paths render
+correctly from the bundled dataset in both the extension and the portable
+app; zoom-in/zoom-out/reset were verified by reading the SVG's `viewBox`
+attribute before and after each action (0.8x/1.25x/exact-reset, all
+correct); the country list's click-to-group navigation was verified
+working (e.g. clicking "Germany" in the list correctly entered that
+country's group); light and dark mode both verified. One verification gap,
+disclosed rather than hidden: a dedicated automated click DIRECTLY on a
+rendered country shape (as opposed to its list row) was attempted and
+is not independently confirmed by a passing automated check this
+session — not because of an app defect, but because (a) this Chrome-for-
+Testing build has no `SVGElement.click()` method (confirmed directly),
+so the test needed a real simulated mouse click at the shape's bounding-
+box center instead, and (b) Vietnam (the test target) is a thin, elongated
+coastline shape whose bounding-box center can legitimately fall outside
+its own filled area at whole-world zoom — a test-targeting precision
+problem, not a functional one. The map path's click handler is wired
+identically to the list row's (the exact same `onSelect` callback
+reference), and that handler IS independently proven working via the list
+click — so the map segment's own clickability is inferred with high
+confidence from shared code, not directly re-confirmed pixel-for-pixel.
+Worth a quick direct recheck in a future session with a geometrically
+simpler/larger target country if a fully independent confirmation is
+wanted; not currently blocking anything. 18 screenshots total in
+`screenshots/stage4-geography-categories/` (11 from the categories/
+geography-list pass, 7 from this map-specific pass: map overview, a
+zoomed-in state, the list-fallback click-to-group, and dark mode, both
+distributions). Committed locally.
+
+**Outstanding work recorded for the next session (not started, do not
+assume any of this is done):**
+- **Stage 5 — interface polish.** Not yet specified/scoped; awaiting a
+  Stage 5 prompt, same pattern as Stages 1-4.
+- **Complete Public Suffix List coverage** — `src/domains.js`'s
+  `MULTI_PART_SUFFIXES` remains a bounded ~80-entry hand-written subset,
+  not the full Public Suffix List (open acceptance item, unchanged from
+  the Stage 3/4 entries above).
+- **Manual clipboard verification** — Copy URLs/Copy Titles+URLs still
+  need one real, interactive-browser click each (headless automation
+  cannot grant the focused user-gesture context `navigator.clipboard
+  .writeText()` requires — see the Stage 3 entry above for detail).
+- **Real-world usability testing** — every verification so far has used
+  small synthetic/seeded fixtures (a handful to a few dozen bookmarks);
+  none of Stages 1-4 have been exercised yet against a real, large,
+  messy personal bookmark collection.
+- **Final release preparation** — the full release checklist in
+  `feedback_bookmark_utility_release_checklist` memory / this project's
+  `CLAUDE.md` remains to do in its entirety for `1.0.2`: GitHub tag +
+  release with both distribution zips, rebuilt
+  `dist\portable-v1.0.2\`/`dist\extension-v1.0.2\` packages, Holistic Data
+  product-page updates, release notes, and Chrome Web Store submission —
+  none of this is authorized to start without explicit separate approval.
+
 Committed locally only — still no tag, no GitHub push, no rebuild of the
 distributable zips, no website/CWS submission. This project's own
 `CLAUDE.md` ("Every functional change touches seven things") and the

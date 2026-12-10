@@ -151,6 +151,17 @@ h3 { font-size: 12px; margin: 0 0 6px; }
 .analytics-disclosure { font-style: italic; }
 .category-custom-input { min-width: 140px; margin-right: 4px; }
 
+.analytics-block-wide { grid-column: 1 / -1; }
+.worldmap-wrap { position: relative; margin-bottom: 12px; }
+.worldmap-toolbar { position: absolute; top: 6px; right: 6px; z-index: 2; display: flex; gap: 4px; }
+.worldmap-btn { width: 28px; height: 28px; padding: 0; line-height: 1; font-size: 14px; cursor: pointer; }
+.worldmap-svg { width: 100%; height: auto; max-height: 420px; border: 1px solid #eee; border-radius: 4px; background: #eef2f7; cursor: grab; }
+.worldmap-svg:active { cursor: grabbing; }
+.worldmap-country { fill: #cfd8e3; stroke: #9aa5b1; stroke-width: 0.4; }
+.worldmap-country-clickable { cursor: pointer; }
+.worldmap-country-clickable:hover { filter: brightness(0.92); }
+.worldmap-country-clickable:focus-visible { outline: 2px solid #1a5fb4; outline-offset: 1px; }
+
 .scan-controls { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .scan-filters { display: flex; gap: 18px; margin-bottom: 8px; font-size: 12px; }
 .progress { font-size: 12px; color: #444; margin-left: 4px; }
@@ -422,4 +433,8 @@ body[data-mode="advanced"] .simple-only { display: none !important; }
   .chart-bar-row:hover { background: #262b33; }
   .chart-bar-track { background: #2a2d30; }
   .chart-donut-segment:focus-visible { outline-color: #8ab4f8; }
+
+  .worldmap-svg { background: #1c2733; border-color: #2d3a47; }
+  .worldmap-country { fill: #2a2d30; stroke: #3a3d41; }
+  .worldmap-country-clickable:focus-visible { outline-color: #8ab4f8; }
 }

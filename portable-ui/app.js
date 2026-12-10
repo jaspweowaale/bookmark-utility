@@ -23,6 +23,7 @@ import {
 } from '../src/analytics.js';
 import { renderDonutChart, renderBarChart } from '../src/charts.js';
 import { geographyDistribution } from '../src/geography.js';
+import { renderWorldMap } from '../src/worldmap.js';
 import { categoryDistribution, effectiveCategory, allCategoryOptions } from '../src/categories.js';
 
 const STATUS_KEYS = {
@@ -457,8 +458,9 @@ const ANALYTICS_SECTIONS = [
   { type: 'folderSize', titleKey: 'analyticsFolderSize', chart: 'bar', compute: (ctx) => folderSizeDistribution(ctx.bookmarkEntries, ctx.workingTree) },
   { type: 'scheme', titleKey: 'analyticsScheme', chart: 'donut', compute: (ctx) => schemeDistribution(ctx.bookmarkEntries) },
   {
-    type: 'geography', titleKey: 'analyticsGeography', chart: 'bar', noteKey: 'analyticsGeographyNote',
-    compute: (ctx) => capGroups(geographyDistribution(ctx.bookmarkEntries), 10),
+    type: 'geography', titleKey: 'analyticsGeography', chart: 'map', noteKey: 'analyticsGeographyNote',
+    compute: (ctx) => geographyDistribution(ctx.bookmarkEntries),
+    listCompute: (groups) => capGroups(groups, 20),
     labelFor: (g, total) => i18n.t('geoRowLabel', { name: geoLabel(g), percent: total ? Math.round((g.count / total) * 100) : 0 }),
   },
   {
@@ -484,6 +486,8 @@ function renderAnalytics() {
     const block = document.createElement('div');
     block.className = 'analytics-block';
 
+    if (section.chart === 'map') block.classList.add('analytics-block-wide');
+
     const h3 = document.createElement('h3');
     h3.textContent = i18n.t(section.titleKey);
     block.appendChild(h3);
@@ -505,18 +509,37 @@ function renderAnalytics() {
       block.appendChild(note);
     }
 
-    const chartContainer = document.createElement('div');
-    chartContainer.className = 'analytics-chart';
     const onSelect = (g) => enterAnalyticsGroup(section.type, g);
     const labelFor = section.labelFor ? (g) => section.labelFor(g, totalEntries.length) : analyticsGroupLabel;
-    const renderFn = section.chart === 'donut' ? renderDonutChart : renderBarChart;
-    const rendered = renderFn(chartContainer, { groups, labelFor, onSelect });
-    if (!rendered) {
-      const empty = document.createElement('p');
-      empty.textContent = i18n.t('analyticsNoData');
-      chartContainer.appendChild(empty);
+
+    if (section.chart === 'map') {
+      const mapContainer = document.createElement('div');
+      mapContainer.className = 'worldmap-container';
+      renderWorldMap(mapContainer, { geoJsonUrl: '/src/data/ne_50m_admin0_countries.geojson', groups, onSelect, noDataLabel: i18n.t('analyticsNoData') });
+      block.appendChild(mapContainer);
+
+      const listContainer = document.createElement('div');
+      listContainer.className = 'analytics-chart';
+      const listGroups = section.listCompute ? section.listCompute(groups) : groups;
+      const listRendered = renderBarChart(listContainer, { groups: listGroups, labelFor, onSelect });
+      if (!listRendered) {
+        const empty = document.createElement('p');
+        empty.textContent = i18n.t('analyticsNoData');
+        listContainer.appendChild(empty);
+      }
+      block.appendChild(listContainer);
+    } else {
+      const chartContainer = document.createElement('div');
+      chartContainer.className = 'analytics-chart';
+      const renderFn = section.chart === 'donut' ? renderDonutChart : renderBarChart;
+      const rendered = renderFn(chartContainer, { groups, labelFor, onSelect });
+      if (!rendered) {
+        const empty = document.createElement('p');
+        empty.textContent = i18n.t('analyticsNoData');
+        chartContainer.appendChild(empty);
+      }
+      block.appendChild(chartContainer);
     }
-    block.appendChild(chartContainer);
     container.appendChild(block);
   }
 }

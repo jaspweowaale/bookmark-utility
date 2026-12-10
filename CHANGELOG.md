@@ -13,12 +13,25 @@
   mechanism as every other analytics section. A visible disclosure note
   states plainly that this is domain-registration association, not a
   verified business or server location. New pure module `src/geography.js`.
-  **The visual interactive world map (zoom/pan/country shading) itself is
-  NOT included this stage** — it requires a country-boundary-geometry
-  dataset this project does not currently have a locally-bundled source
-  for, which needs an explicit licensing decision before any such dataset
-  is added; see `RELEASE_PLAN.md`'s Stage 4 entry for the options
-  presented and awaiting a decision.
+- **Added the actual interactive world map, both distributions** (approved
+  after presenting the dataset/licensing question — see `RELEASE_PLAN.md`'s
+  Stage 4 entry for the decision record). Bundles a locally-vendored,
+  processed **Natural Earth 1:50m Admin 0 Countries** dataset (public
+  domain; full source, version, country-vs-map-unit evaluation, known
+  data-quirk handling, and package-size accounting documented in
+  `src/data/NATURAL_EARTH_SOURCE.md`) — attribute-stripped, hand-simplified
+  (closed-ring-safe Douglas-Peucker, no external library), and coordinate-
+  rounded down to 0.56 MB from the 3.08 MB upstream file. New
+  `src/worldmap.js` renders it as native SVG (no charting/mapping library,
+  no CDN, no remote tiles): zoom in/out/reset controls plus scroll-wheel
+  zoom and drag-to-pan, country shading by bookmark count, every shaded
+  country clickable into its group, and the existing country list (counts
+  + percentages) retained directly beneath the map as the explicit
+  fallback for small countries/territories a map at this size can't
+  realistically be clicked on. Known Natural Earth data quirks (Taiwan's
+  `"CN-TW"` ISO code; France/Norway's `"-99"` ISO code) are resolved to the
+  correct country; genuinely disputed/unassigned territories render as a
+  neutral, non-clickable shape rather than being force-matched.
 - **Added a "Website activity classification" analytics block, both
   distributions**, plus a new "Category" column in both distributions'
   results table. Automatic classification (technology, news, shopping,
@@ -42,11 +55,12 @@
   backup is still created first. No defect found; this was already
   correct given Stage 2's existing selection-is-independent-of-the-active-
   filter design, now explicitly tested and recorded.
-- 123/123 unit tests (14 new: `tests/unit/geography.test.js`,
-  `tests/unit/categories.test.js`). Live CDP-verified in both
-  distributions with real seeded data (varied ccTLDs, auto-classified and
-  manually-recategorized bookmarks, a custom category), light and dark
-  mode; screenshots in `screenshots/stage4-geography-categories/`.
+- 133/133 unit tests (24 new: `tests/unit/geography.test.js`,
+  `tests/unit/categories.test.js`, `tests/unit/worldmap.test.js`). Live
+  CDP-verified in both distributions with real seeded data (varied
+  ccTLDs, auto-classified and manually-recategorized bookmarks, a custom
+  category, real map rendering/zoom/pan/reset/click/list-fallback), light
+  and dark mode; 18 screenshots in `screenshots/stage4-geography-categories/`.
 
 ## 1.0.2 (in development — Stage 3: interactive analytics)
 

@@ -237,6 +237,17 @@ main { padding: 12px 16px; }
 .chart-bar-count { font-weight: 600; min-width: 28px; text-align: right; }
 .analytics-disclosure { font-style: italic; }
 .category-custom-input { min-width: 140px; margin-right: 4px; }
+
+.analytics-block-wide { grid-column: 1 / -1; }
+.worldmap-wrap { position: relative; margin-bottom: 12px; }
+.worldmap-toolbar { position: absolute; top: 6px; right: 6px; z-index: 2; display: flex; gap: 4px; }
+.worldmap-btn { width: 28px; height: 28px; padding: 0; line-height: 1; font-size: 14px; cursor: pointer; }
+.worldmap-svg { width: 100%; height: auto; max-height: 420px; border: 1px solid #ddd; border-radius: 4px; background: #eef2f7; cursor: grab; }
+.worldmap-svg:active { cursor: grabbing; }
+.worldmap-country { fill: #cfd8e3; stroke: #9aa5b1; stroke-width: 0.4; }
+.worldmap-country-clickable { cursor: pointer; }
+.worldmap-country-clickable:hover { filter: brightness(0.92); }
+.worldmap-country-clickable:focus-visible { outline: 2px solid #1a5fb4; outline-offset: 1px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
 .toolbar input[type="search"] { padding: 4px 6px; min-width: 180px; }
 .toolbar button { padding: 5px 10px; cursor: pointer; }
@@ -362,4 +373,8 @@ tr.row-dead:hover { background: #f6cdd3; }
   .chart-bar-row:hover { background: #262b33; }
   .chart-bar-track { background: #2a2d30; }
   .chart-donut-segment:focus-visible { outline-color: #8ab4f8; }
+
+  .worldmap-svg { background: #1c2733; border-color: #2d3a47; }
+  .worldmap-country { fill: #2a2d30; stroke: #3a3d41; }
+  .worldmap-country-clickable:focus-visible { outline-color: #8ab4f8; }
 }
