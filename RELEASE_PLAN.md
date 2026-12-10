@@ -49,6 +49,19 @@ rewrite of the 2026-12-09 block above):**
   `HANDOVER_20261210.md` for the full handover record (machine move,
   laptop→desktop) and the planned Stage 2/3/4 roadmap.
 
+**Update (2026-12-10, desktop session): Stage 1 closed (frog bar visually
+approved), Stage 2 implemented.** Interactive statistics (Bookmarks/
+Folders/Unique URLs/Duplicate groups) and the shared group-operations
+toolbar (Select Entire Group/Copy URLs/Copy Titles+URLs/Backup Selected/
+Move Selected to Folder in the extension) are implemented in both
+distributions, unit-tested (87/87, including new `tests/unit/groups.test.js`)
+and live-verified via CDP in both distributions, both producing real
+screenshots preserved at
+`screenshots/stage2-groups/`. Full spec preserved at `STAGE2_SPEC.md`; see
+`CHANGELOG.md`'s Stage 2 entry for the implemented feature list. Committed
+locally only — still no tag, no GitHub push, no rebuild of the
+distributable zips, no website/CWS changes.
+
 **v0.1.5 update (2026-12-09): Vietnamese localization.** Both distributions
 now support English/Vietnamese (System default / English / Tiếng Việt),
 selectable from a header dropdown in the dashboard and portable UI, shared

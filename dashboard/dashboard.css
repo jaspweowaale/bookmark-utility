@@ -19,6 +19,19 @@ header {
 header h1 { font-size: 16px; margin: 0; }
 .counters { display: flex; gap: 16px; color: #444; font-size: 12px; }
 .counters span { white-space: nowrap; }
+.stat-link {
+  white-space: nowrap;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  padding: 2px 4px;
+  cursor: pointer;
+  border-radius: 3px;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+}
+.stat-link:hover { background: #eef2f7; text-decoration-color: currentColor; }
 .mode-toggle { margin-left: auto; padding: 6px 12px; cursor: pointer; }
 
 body[data-mode="simple"] .advanced-only { display: none !important; }
@@ -132,6 +145,50 @@ main { padding: 12px 16px; }
 .folder-toggle-spacer { display: inline-block; width: 24px; }
 
 .results-area { flex: 1; min-width: 0; }
+
+/* Stage 2: the active-group header bar and the stat-click group-picker
+   list. groupListPanel REPLACES normalResultsView (toolbar+table) while a
+   picker is open -- only one of the two is ever visible at once, toggled in
+   dashboard.js's renderGroupListPanel(). */
+.group-header-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  background: #eef2f7;
+  border: 1px solid #c9d6e3;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.group-header-bar[hidden] { display: none; }
+.group-header-label { font-weight: 600; }
+.group-header-bar button { margin-left: auto; padding: 4px 10px; cursor: pointer; }
+
+.group-list-panel[hidden] { display: none; }
+.group-list { max-height: 60vh; overflow: auto; border: 1px solid #ddd; border-radius: 4px; }
+.group-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid #eee;
+}
+.group-list-item:last-child { border-bottom: none; }
+.group-list-link {
+  flex: 1;
+  text-align: left;
+  background: none;
+  border: none;
+  font: inherit;
+  padding: 8px 10px;
+  cursor: pointer;
+  word-break: break-all;
+}
+.group-list-link:hover { background: #f2f6fa; }
+.group-list-count { padding: 0 12px; color: #666; font-size: 12px; white-space: nowrap; }
+
+.move-bar select { padding: 4px 6px; min-width: 220px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
 .toolbar input[type="search"] { padding: 4px 6px; min-width: 180px; }
 .toolbar button { padding: 5px 10px; cursor: pointer; }
@@ -243,4 +300,11 @@ tr.row-dead:hover { background: #f6cdd3; }
   .modal-box { background: #1e2124; color: #e8e8e8; }
 
   #duplicatesList .group { border-color: #3a3d41; }
+
+  .stat-link:hover { background: #262b33; }
+  .group-header-bar { background: #1f2a38; border-color: #33445a; color: #e8e8e8; }
+  .group-list { border-color: #3a3d41; }
+  .group-list-item { border-bottom-color: #2a2d30; }
+  .group-list-link:hover { background: #22262a; }
+  .group-list-count { color: #9aa0a6; }
 }

@@ -10,6 +10,7 @@ import * as foldertree from '../src/foldertree.js';
 import { i18n } from '../src/i18n.js';
 import { createScanProgress, recordScanResult } from '../src/scanprogress.js';
 import { buildScanBar } from '../src/scanbar.js';
+import { uniqueUrlGroups, formatUrlsList, formatTitlesAndUrlsList } from '../src/groups.js';
 
 const STATUS_KEYS = {
   working: 'working',
@@ -53,6 +54,17 @@ let scanProgress = null; // current src/scanprogress.js state object for the in-
 let scanActivityUrl = null; // URL most recently dispatched (not yet necessarily completed), for the scan bar's "currently checking" line
 let scanTickInterval = null; // re-renders the scan bar's elapsed-time text on a timer, since onResult alone can go quiet for seconds on a slow/hung request
 let updateScanBar = null; // set once in init() by buildScanBar()
+
+// --- Stage 2: interactive statistics / shared groups ---
+// activeGroup: the single "currently entered" group, or null for "all
+// bookmarks" -- mutually exclusive with nothing else; entering any group
+// (folder, unique URL, or duplicate group) replaces whatever was active
+// before. type 'folder' keeps using selectedFolder/selectedBranchFolderIds/
+// matchesFolder exactly as before (folder membership is a branch, not a
+// flat partition); types 'url' and 'duplicate' carry their own materialized
+// `ids` Set (bookmark ids, never URLs -- stable across a title/URL edit).
+let activeGroup = null; // { type: 'folder'|'url'|'duplicate', key, label, ids: Set<string>|null } | null
+let groupListView = null; // null | 'folders' | 'uniqueUrls' | 'duplicates' -- which stat-click picker list is shown in place of the normal results view
 
 const el = (id) => document.getElementById(id);
 
@@ -140,6 +152,9 @@ async function applyLanguage(value) {
   applyMode();
   renderStatusFilterOptions();
   renderCounters();
+  renderGroupHeader();
+  renderGroupListPanel();
+  renderMoveFolderOptions();
   renderResultsTable();
   renderDuplicates();
   renderReviewWorkspace();
@@ -190,6 +205,8 @@ async function init() {
   updateFolderActionButtons();
   renderStatusFilterOptions();
   renderCounters();
+  renderGroupHeader();
+  renderGroupListPanel();
   renderResultsTable();
   renderDuplicates();
   renderReviewWorkspace();
@@ -267,6 +284,7 @@ function renderFolderTree() {
       renderFolderTree();
     },
   });
+  renderMoveFolderOptions();
 }
 
 // Recomputes which folder ids count as "inside the current selection" --
@@ -300,12 +318,210 @@ function selectFolder(node) {
   // toggles expansion without changing selection (see renderFolderTree's
   // onToggle). "All folders" (node === null) has no key to expand.
   if (node) collapsedFolderKeys.delete(node.key);
+  // Folder selection IS the folder "group" -- entering one via the sidebar
+  // or via the Folders stat-click list both land here, and either clears
+  // or (re)establishes activeGroup the same way. Selecting "All folders"
+  // (node === null) is exactly the same as showAllBookmarks()'s folder half.
+  activeGroup = node ? { type: 'folder', key: node.id, label: node.title, ids: null } : null;
+  groupListView = null;
   renderFolderTree();
+  renderGroupHeader();
+  renderGroupListPanel();
   renderResultsTable();
 }
 
 function matchesFolder(entry) {
   return !selectedFolder || selectedBranchFolderIds.has(entry.parentId);
+}
+
+// True iff entry belongs to the single currently-active group (folder,
+// unique URL, or duplicate group), or always true when nothing is active
+// ("all bookmarks"). This is the one thing getFilteredRows() consults for
+// group membership -- search/status/simple-dead-only filters below are a
+// separate, narrower "visible" layer on top, never the other way around
+// (see CONSOLIDATED spec section 3: "distinguish group membership, visible
+// bookmarks and selected bookmarks").
+function matchesActiveGroup(entry) {
+  if (!activeGroup) return true;
+  if (activeGroup.type === 'folder') return matchesFolder(entry);
+  return activeGroup.ids.has(entry.id);
+}
+
+// Every bookmark id that is a FULL MEMBER of the active group, ignoring any
+// secondary search/status filter currently narrowing what's visible -- the
+// basis for "Select Entire Group". Falls back to every bookmark when no
+// group is active, so the same button sensibly means "select everything"
+// at the top level too.
+function getGroupMemberIds() {
+  if (!activeGroup) return bookmarkEntries.map((e) => e.id);
+  if (activeGroup.type === 'folder') return bookmarkEntries.filter(matchesFolder).map((e) => e.id);
+  return [...activeGroup.ids];
+}
+
+// Shared fallback used by Copy URLs / Copy Titles+URLs / Backup Selected:
+// operate on the current selection if anything is selected, otherwise fall
+// back to the whole active group (or everything, if no group) -- the same
+// "selected, else filtered" pattern exportFiltered() already uses.
+function getSelectionOrGroupEntries() {
+  if (selectedIds.size > 0) return bookmarkEntries.filter((e) => selectedIds.has(e.id));
+  const memberIds = new Set(getGroupMemberIds());
+  return bookmarkEntries.filter((e) => memberIds.has(e.id));
+}
+
+function showAllBookmarks() {
+  selectedFolder = null;
+  recomputeSelectedBranchFolderIds();
+  closeRenameFolderRow();
+  updateFolderActionButtons();
+  activeGroup = null;
+  groupListView = null;
+  renderFolderTree();
+  renderGroupHeader();
+  renderGroupListPanel();
+  renderResultsTable();
+}
+
+function openGroupListView(view) {
+  groupListView = view;
+  renderGroupListPanel();
+}
+
+// Entering a Unique URL or Duplicate group from the stat-click list. Folder
+// selection is cleared first so the two "kinds" of group never overlap or
+// leave a stale folder highlighted in the sidebar.
+function enterUrlGroup(type, key, label, entries) {
+  selectedFolder = null;
+  recomputeSelectedBranchFolderIds();
+  closeRenameFolderRow();
+  updateFolderActionButtons();
+  activeGroup = { type, key, label, ids: new Set(entries.map((e) => e.id)) };
+  groupListView = null;
+  renderFolderTree();
+  renderGroupHeader();
+  renderGroupListPanel();
+  renderResultsTable();
+}
+
+function renderGroupHeader() {
+  const bar = el('groupHeaderBar');
+  if (!bar) return;
+  if (!activeGroup) {
+    bar.hidden = true;
+    bar.textContent = '';
+    return;
+  }
+  bar.hidden = false;
+  bar.textContent = '';
+  const count = activeGroup.type === 'folder' ? bookmarkEntries.filter(matchesFolder).length : activeGroup.ids.size;
+  const label = document.createElement('span');
+  label.className = 'group-header-label';
+  label.textContent = i18n.t('groupViewing', { name: activeGroup.label, count: i18n.number(count) });
+  bar.appendChild(label);
+  const backBtn = document.createElement('button');
+  backBtn.type = 'button';
+  backBtn.textContent = i18n.t('backToAllBookmarks');
+  backBtn.addEventListener('click', showAllBookmarks);
+  bar.appendChild(backBtn);
+}
+
+function groupListItemRow(label, count, onClick) {
+  const row = document.createElement('div');
+  row.className = 'group-list-item';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'group-list-link';
+  btn.textContent = label;
+  btn.addEventListener('click', onClick);
+  row.appendChild(btn);
+  const countSpan = document.createElement('span');
+  countSpan.className = 'group-list-count';
+  countSpan.textContent = i18n.number(count);
+  row.appendChild(countSpan);
+  return row;
+}
+
+// Flattens folderNodes depth-first with indentation, one clickable row per
+// folder -- clicking reuses selectFolder() exactly as the sidebar tree does
+// (same selection/branch/render machinery), so this list is just a second,
+// flat entry point into the same existing folder-selection mechanism.
+function renderFolderGroupList(panel) {
+  const list = document.createElement('div');
+  list.className = 'group-list';
+  function walk(nodes, depth) {
+    for (const node of nodes) {
+      const branchFolderIds = new Set(foldertree.collectBranch(flatEntries, node.id).filter((e) => e.isFolder).map((e) => e.id));
+      const count = bookmarkEntries.filter((e) => branchFolderIds.has(e.parentId)).length;
+      const row = groupListItemRow('　'.repeat(depth) + node.title, count, () => selectFolder(node));
+      list.appendChild(row);
+      if (node.children.length > 0) walk(node.children, depth + 1);
+    }
+  }
+  walk(folderNodes, 0);
+  if (folderNodes.length === 0) {
+    const empty = document.createElement('p');
+    empty.textContent = i18n.t('noFolders');
+    list.appendChild(empty);
+  }
+  panel.appendChild(list);
+}
+
+// Shared by the Unique URLs and Duplicate groups stat-click lists -- both
+// are flat partitions keyed by URL (see src/groups.js), just with a
+// different source list (every URL vs. only URLs with >1 entry).
+function renderUrlGroupListPanel(panel, type, groups) {
+  const list = document.createElement('div');
+  list.className = 'group-list';
+  for (const g of groups) {
+    const row = groupListItemRow(g.key, g.count, () => enterUrlGroup(type, g.key, g.key, g.entries));
+    list.appendChild(row);
+  }
+  if (groups.length === 0) {
+    const empty = document.createElement('p');
+    empty.textContent = i18n.t('noGroups');
+    list.appendChild(empty);
+  }
+  panel.appendChild(list);
+}
+
+function renderGroupListPanel() {
+  const panel = el('groupListPanel');
+  const normal = el('normalResultsView');
+  if (!panel || !normal) return;
+  panel.textContent = '';
+  if (!groupListView) {
+    panel.hidden = true;
+    normal.hidden = false;
+    return;
+  }
+  panel.hidden = false;
+  normal.hidden = true;
+  if (groupListView === 'folders') {
+    renderFolderGroupList(panel);
+  } else if (groupListView === 'uniqueUrls') {
+    renderUrlGroupListPanel(panel, 'url', uniqueUrlGroups(bookmarkEntries));
+  } else if (groupListView === 'duplicates') {
+    renderUrlGroupListPanel(panel, 'duplicate', duplicateGroups.map((g) => ({ key: g.url, count: g.entries.length, entries: g.entries })));
+  }
+}
+
+// Populates the "Move Selected to Folder" dropdown from the current folder
+// tree -- called everywhere the folder tree itself is rebuilt/renamed, same
+// call sites as renderFolderTree(). Preserves the previous selection when
+// it still exists (e.g. after a rename, which changes a title but not an
+// id), same pattern renderStatusFilterOptions() already uses.
+function renderMoveFolderOptions() {
+  const select = el('moveFolderSelect');
+  if (!select) return;
+  const previousValue = select.value;
+  select.textContent = '';
+  const folders = flatEntries.filter((e) => e.isFolder && !(e.title === '' && e.path.length === 0));
+  for (const f of folders) {
+    const opt = document.createElement('option');
+    opt.value = f.id;
+    opt.textContent = bk.folderPathString(f) === '(root)' ? f.title : `${bk.folderPathString(f)} / ${f.title}`;
+    select.appendChild(opt);
+  }
+  if (previousValue && folders.some((f) => f.id === previousValue)) select.value = previousValue;
 }
 
 // Renaming a folder changes only this in-memory snapshot and anything
@@ -354,18 +570,23 @@ function exportSelectedFolderBranch() {
 function renderCounters() {
   const container = el('counters');
   container.textContent = '';
-  const uniqueUrls = new Set(bookmarkEntries.map((e) => e.url)).size;
   const totalFolders = flatEntries.filter((e) => e.isFolder).length;
   const stats = [
-    [i18n.t('bookmarks'), bookmarkEntries.length],
-    [i18n.t('folders'), totalFolders],
-    [i18n.t('uniqueUrls'), uniqueUrls],
-    [i18n.t('dupGroups'), duplicateGroups.length],
+    [i18n.t('bookmarks'), bookmarkEntries.length, showAllBookmarks],
+    [i18n.t('folders'), totalFolders, () => openGroupListView('folders')],
+    [i18n.t('uniqueUrls'), uniqueUrlGroups(bookmarkEntries).length, () => openGroupListView('uniqueUrls')],
+    [i18n.t('dupGroups'), duplicateGroups.length, () => openGroupListView('duplicates')],
   ];
-  for (const [label, value] of stats) {
-    const span = document.createElement('span');
-    span.textContent = `${label}: ${i18n.number(value)}`;
-    container.appendChild(span);
+  for (const [label, value, onClick] of stats) {
+    // Clickable -- entering or clearing a group is pure navigation, never a
+    // mutation: see matchesActiveGroup()/showAllBookmarks()/
+    // openGroupListView() above, none of which touch chrome.bookmarks.
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'stat-link';
+    btn.textContent = `${label}: ${i18n.number(value)}`;
+    btn.addEventListener('click', onClick);
+    container.appendChild(btn);
   }
 }
 
@@ -432,7 +653,7 @@ function getRows() {
 function getFilteredRows() {
   const q = searchText.trim().toLowerCase();
   return getRows().filter((row) => {
-    if (!matchesFolder(row.entry)) return false;
+    if (!matchesActiveGroup(row.entry)) return false;
     if (uiMode === 'simple') {
       // Simple mode's "dead only" filter reuses isConfirmedBroken directly
       // rather than matching against raw classification strings, so it can
@@ -753,6 +974,15 @@ function setScanButtonsDisabled(disabled) {
   el('btnTestFolder').disabled = disabled;
   el('btnTestSelected').disabled = disabled;
   el('btnRetestFailed').disabled = disabled;
+  // Stage 2 group operations -- new this stage, so (unlike the pre-existing
+  // Remove/Flag/Export buttons, left exactly as they were) these are gated
+  // against a running scan from the start, per the spec's "prevent
+  // conflicting operations during active scans".
+  el('btnSelectGroup').disabled = disabled;
+  el('btnCopyUrls').disabled = disabled;
+  el('btnCopyTitlesUrls').disabled = disabled;
+  el('btnBackupSelected').disabled = disabled;
+  el('btnMoveSelected').disabled = disabled;
 }
 
 async function testEntries(entries, { forceRetest = false } = {}) {
@@ -937,10 +1167,17 @@ async function removeEntries(entries, reason) {
   flatEntries = flatEntries.filter((e) => !removedIds.has(e.id));
   bookmarkEntries = bookmarkEntries.filter((e) => !removedIds.has(e.id));
   for (const id of [...selectedIds]) if (removedIds.has(id)) selectedIds.delete(id);
+  // A 'url'/'duplicate' group's membership is a materialized id Set (unlike
+  // 'folder', which is computed live from matchesFolder()) -- without this,
+  // a removed bookmark would keep inflating that group's displayed count.
+  if (activeGroup && activeGroup.ids) {
+    for (const id of removedIds) activeGroup.ids.delete(id);
+  }
   recomputeDuplicates();
   renderResultsTable();
   renderCounters();
   renderDuplicates();
+  renderGroupHeader();
   updateSelectedCount();
   await loadBackupsList();
   if (failures.length > 0) {
@@ -953,6 +1190,95 @@ async function removeSelected() {
   if (entries.length === 0) return;
   if (!(await showConfirm(i18n.t('removeConfirm', { n: i18n.number(entries.length) })))) return;
   await removeEntries(entries, 'manual-remove');
+}
+
+/* ---------------- Stage 2: shared group operations ---------------- */
+
+async function copyUrls() {
+  const entries = getSelectionOrGroupEntries();
+  if (entries.length === 0) {
+    await showAlert(i18n.t('nothingToCopy'));
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(formatUrlsList(entries));
+    await showAlert(i18n.t('copiedUrls', { n: i18n.number(entries.length) }));
+  } catch (err) {
+    await showAlert(i18n.t('copyError', { error: err.message }));
+  }
+}
+
+async function copyTitlesAndUrls() {
+  const entries = getSelectionOrGroupEntries();
+  if (entries.length === 0) {
+    await showAlert(i18n.t('nothingToCopy'));
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(formatTitlesAndUrlsList(entries));
+    await showAlert(i18n.t('copiedTitlesUrls', { n: i18n.number(entries.length) }));
+  } catch (err) {
+    await showAlert(i18n.t('copyError', { error: err.message }));
+  }
+}
+
+// A non-destructive snapshot, reusing the EXACT same storage.createBackup()/
+// recoverBackup()/Backups-tab infrastructure the pre-removal backup already
+// uses -- the only difference is that nothing is removed here. Items carry
+// parentId (the bookmark's real, still-live parent folder), so recovery
+// recreates each one in its original folder -- "preserving folder
+// hierarchy" falls out of reusing the existing item shape, not new logic.
+async function backupSelectedGroup() {
+  const entries = getSelectionOrGroupEntries();
+  if (entries.length === 0) {
+    await showAlert(i18n.t('nothingToBackup'));
+    return;
+  }
+  const items = entries.map((e) => ({ id: e.id, parentId: e.parentId, index: e.index, title: e.title, url: e.url }));
+  await storage.createBackup(items, 'manual-group-backup');
+  await loadBackupsList();
+  await showAlert(i18n.t('backedUp', { n: i18n.number(items.length) }));
+}
+
+// Extension-only -- chrome.bookmarks.move() has no portable-utility
+// equivalent (there is no live bookmark store to move within there, only an
+// in-memory working collection that already has its own reversible-
+// exclusion model). Moves the current SELECTION (not the whole active
+// group) -- unlike copy/backup, defaulting to "the whole group" for a
+// structural relocation would be too easy to trigger by accident.
+async function moveSelected() {
+  const targetId = el('moveFolderSelect').value;
+  if (!targetId) return;
+  const entries = bookmarkEntries.filter((e) => selectedIds.has(e.id));
+  if (entries.length === 0) {
+    await showAlert(i18n.t('nothingToMove'));
+    return;
+  }
+  let moved = 0;
+  const failures = [];
+  for (const e of entries) {
+    if (e.parentId === targetId) continue;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await bk.moveBookmark(e.id, { parentId: targetId });
+      e.parentId = targetId;
+      moved++;
+    } catch (err) {
+      failures.push({ entry: e, error: err });
+    }
+  }
+  flatEntries = foldertree.recomputePaths(flatEntries);
+  bookmarkEntries = flatEntries.filter((e) => !e.isFolder && e.url);
+  recomputeDuplicates();
+  renderResultsTable();
+  renderCounters();
+  renderDuplicates();
+  renderGroupHeader();
+  if (failures.length > 0) {
+    await showAlert(i18n.t('moveResult', { n: i18n.number(moved), failed: i18n.number(failures.length), error: failures.map((f) => f.error.message).join('; ') }));
+  } else if (moved > 0) {
+    await showAlert(i18n.t('moved', { n: i18n.number(moved) }));
+  }
 }
 
 /* ---------------- Duplicates tab ---------------- */
@@ -1147,7 +1473,16 @@ async function reloadBookmarksTree() {
   rebuildFolderTree();
   recomputeSelectedBranchFolderIds();
   recomputeDuplicates();
+  // A full reload (recovery) reconstructs bookmarks with brand-new
+  // Chromium-assigned ids -- any materialized 'url'/'duplicate' group id
+  // Set from before this reload is now meaningless, same reasoning as
+  // resetting collapse state on a real tree rebuild elsewhere in this file.
+  selectedFolder = null;
+  activeGroup = null;
+  groupListView = null;
   renderFolderTree();
+  renderGroupHeader();
+  renderGroupListPanel();
   renderCounters();
   renderResultsTable();
   renderDuplicates();
@@ -1275,6 +1610,16 @@ function wireEvents() {
   el('btnFlagSelected').addEventListener('click', flagSelected);
   el('btnUnflagSelected').addEventListener('click', unflagSelected);
   el('btnRemoveSelected').addEventListener('click', removeSelected);
+
+  el('btnSelectGroup').addEventListener('click', () => {
+    for (const id of getGroupMemberIds()) selectedIds.add(id);
+    renderResultsTable();
+    updateSelectedCount();
+  });
+  el('btnCopyUrls').addEventListener('click', copyUrls);
+  el('btnCopyTitlesUrls').addEventListener('click', copyTitlesAndUrls);
+  el('btnBackupSelected').addEventListener('click', backupSelectedGroup);
+  el('btnMoveSelected').addEventListener('click', moveSelected);
 
   el('autoRemoveToggle').addEventListener('change', (e) => {
     // In-memory only, intentionally not persisted — every fresh load and

@@ -61,12 +61,18 @@
       <span id="selectedCount">0 selected</span>
       <button id="btnExportSelectedHtml" disabled data-i18n="exportSelectedHtml">Export Selected as HTML</button>
       <button id="btnExportSelectedJson" disabled data-i18n="exportSelectedJson">Export Selected as JSON</button>
+      <button id="btnSelectGroup" data-i18n="selectGroup">Select Entire Group</button>
+      <button id="btnCopyUrls" data-i18n="copyUrls">Copy URLs</button>
+      <button id="btnCopyTitlesUrls" data-i18n="copyTitlesUrls">Copy Titles + URLs</button>
+      <button id="btnBackupSelected" data-i18n="backupSelected">Backup Selected</button>
       <button id="btnDeleteSelected" class="btn-danger" disabled data-i18n="deleteSelected">Delete Selected</button>
       <button id="btnClearSelection" disabled data-i18n="clearSelection">Clear Selection</button>
       <button id="btnUndoDelete" hidden data-i18n="undoDelete">Undo Deletion</button>
       <input type="search" id="simpleSearchFilter" placeholder="Search title, URL, or folder..." data-i18n-placeholder="searchFolder">
     </div>
-    <div class="layout">
+    <div id="groupHeaderBar" class="group-header-bar" hidden></div>
+    <div id="groupListPanel" class="group-list-panel" hidden></div>
+    <div id="normalResultsView" class="layout">
       <aside class="folder-tree-wrap">
         <div class="folder-tree-controls">
           <button type="button" id="btnExpandAllFolders" data-i18n="expand">Expand All</button>

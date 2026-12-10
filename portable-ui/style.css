@@ -69,6 +69,42 @@ h3 { font-size: 12px; margin: 0 0 6px; }
 .counters .stat { display: flex; flex-direction: column; gap: 2px; }
 .counters .stat-label { font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: .02em; }
 .counters .stat-value { font-size: 18px; font-weight: 600; }
+.counters button.stat-link {
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.counters button.stat-link:hover { background: #eef2f7; }
+
+/* Stage 2: the active-group header bar and the stat-click group-picker
+   list. groupListPanel REPLACES normalResultsView (folder tree + table)
+   while a picker is open -- only one of the two is ever visible at once,
+   toggled in app.js's renderGroupListPanel(). */
+.group-header-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  background: #eef2f7;
+  border: 1px solid #d7dee6;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.group-header-bar[hidden] { display: none; }
+.group-header-label { font-weight: 600; }
+.group-header-bar button { margin-left: auto; }
+
+.group-list-panel[hidden] { display: none; }
+.group-list { max-height: 60vh; overflow: auto; border: 1px solid #eee; border-radius: 4px; background: #fff; }
+.group-list-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid #eee; }
+.group-list-item:last-child { border-bottom: none; }
+.group-list-link { flex: 1; text-align: left; border: none; background: none; font: inherit; padding: 8px 10px; cursor: pointer; word-break: break-all; }
+.group-list-link:hover { background: #f2f6fa; }
+.group-list-count { padding: 0 12px; color: #666; font-size: 12px; white-space: nowrap; }
 
 .scan-controls { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .scan-filters { display: flex; gap: 18px; margin-bottom: 8px; font-size: 12px; }
@@ -327,4 +363,11 @@ body[data-mode="advanced"] .simple-only { display: none !important; }
 
   .review-summary { background: #1e2124; border-color: #2a2d30; }
   .review-summary dt { color: #9aa0a6; }
+
+  .counters button.stat-link:hover { background: #262b33; }
+  .group-header-bar { background: #1c2733; border-color: #2d3a47; color: #e8e8e8; }
+  .group-list { background: #1e2124; border-color: #2a2d30; }
+  .group-list-item { border-bottom-color: #2a2d30; }
+  .group-list-link:hover { background: #22262a; }
+  .group-list-count { color: #9aa0a6; }
 }

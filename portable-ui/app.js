@@ -15,6 +15,7 @@ import * as foldertree from '../src/foldertree.js';
 import { i18n } from '../src/i18n.js';
 import { createScanProgress, recordScanResult } from '../src/scanprogress.js';
 import { buildScanBar } from '../src/scanbar.js';
+import { uniqueUrlGroups, formatUrlsList, formatTitlesAndUrlsList } from '../src/groups.js';
 
 const STATUS_KEYS = {
   working: 'working',
@@ -117,6 +118,10 @@ let scanActivityUrl = null; // URL most recently dispatched (not yet necessarily
 let scanTickInterval = null; // re-renders the scan bar's elapsed-time text on a timer, since onResult alone can go quiet for seconds on a slow/hung request
 let updateScanBar = null; // set once in boot() by buildScanBar()
 
+// --- Stage 2: interactive statistics / shared groups (mirrors dashboard.js) ---
+let activeGroup = null; // { type: 'folder'|'url'|'duplicate', key, label, ids: Set<string>|null } | null
+let groupListView = null; // null | 'uniqueUrls' | 'duplicates' -- portable has no top-level "Folders" stat tile (the sidebar tree already is that entry point), so only the two flat-partition pickers apply here
+
 // A scan in progress or an in-progress row edit are the only states where
 // swapping every rendered string mid-action could plausibly confuse or
 // interrupt something the user is doing. Rather than block the control,
@@ -151,6 +156,8 @@ async function applyLanguage(value) {
   applyMode();
   renderCounters();
   renderFolderTree();
+  renderGroupHeader();
+  renderGroupListPanel();
   renderResultsTable();
   renderDuplicates();
   renderCollectionStatus();
@@ -200,22 +207,32 @@ function rebuildFolderTree() {
   selectedBranchFolderIds = null;
 }
 
+// The folder sidebar IS the "Folders" group entry point in the portable UI
+// (there is no separate top-level stat tile for it, unlike the extension) --
+// selecting a folder here sets the same unified activeGroup the Unique
+// URLs/Duplicate groups pickers use, so the group header bar and "Select
+// Entire Group"/copy/backup all behave identically regardless of which kind
+// of group is active.
+function selectFolder(node) {
+  selectedFolder = node;
+  recomputeSelectedBranchFolderIds();
+  closeRenameFolderRow();
+  updateFolderActionButtons();
+  if (node) collapsedFolderKeys.delete(node.key);
+  activeGroup = node ? { type: 'folder', key: node.id, label: node.title, ids: null } : null;
+  groupListView = null;
+  renderFolderTree();
+  renderGroupHeader();
+  renderGroupListPanel();
+  renderResultsTable();
+}
+
 function renderFolderTree() {
   foldertree.renderFolderTree(el('folderTree'), {
     nodes: folderNodes,
     selectedId: selectedFolder ? selectedFolder.id : null,
     collapsedKeys: collapsedFolderKeys,
-    onSelect: (node) => {
-      selectedFolder = node;
-      recomputeSelectedBranchFolderIds();
-      closeRenameFolderRow();
-      updateFolderActionButtons();
-      // Clicking a folder's name both selects it AND expands it; the
-      // arrow (onToggle below) only toggles expansion, never selection.
-      if (node) collapsedFolderKeys.delete(node.key);
-      renderFolderTree();
-      renderResultsTable();
-    },
+    onSelect: selectFolder,
     onToggle: (key) => {
       if (collapsedFolderKeys.has(key)) collapsedFolderKeys.delete(key);
       else collapsedFolderKeys.add(key);
@@ -247,6 +264,132 @@ function updateFolderActionButtons() {
 
 function matchesFolder(entry) {
   return !selectedFolder || selectedBranchFolderIds.has(entry.parentId);
+}
+
+// Mirrors dashboard.js's matchesActiveGroup()/getGroupMemberIds()/
+// getSelectionOrGroupEntries()/showAllBookmarks()/openGroupListView()/
+// enterUrlGroup() -- same shared-group concept, same semantics, adapted to
+// this file's own state names (workingTree/bookmarkEntries instead of
+// flatEntries/bookmarkEntries, no modal helpers).
+function matchesActiveGroup(entry) {
+  if (!activeGroup) return true;
+  if (activeGroup.type === 'folder') return matchesFolder(entry);
+  return activeGroup.ids.has(entry.id);
+}
+
+function getGroupMemberIds() {
+  if (!activeGroup) return bookmarkEntries.map((e) => e.id);
+  if (activeGroup.type === 'folder') return bookmarkEntries.filter(matchesFolder).map((e) => e.id);
+  return [...activeGroup.ids];
+}
+
+function getSelectionOrGroupEntries() {
+  if (selectedIds.size > 0) return bookmarkEntries.filter((e) => selectedIds.has(e.id));
+  const memberIds = new Set(getGroupMemberIds());
+  return bookmarkEntries.filter((e) => memberIds.has(e.id));
+}
+
+function showAllBookmarks() {
+  selectedFolder = null;
+  recomputeSelectedBranchFolderIds();
+  closeRenameFolderRow();
+  updateFolderActionButtons();
+  activeGroup = null;
+  groupListView = null;
+  renderFolderTree();
+  renderGroupHeader();
+  renderGroupListPanel();
+  renderResultsTable();
+}
+
+function openGroupListView(view) {
+  groupListView = view;
+  renderGroupListPanel();
+}
+
+function enterUrlGroup(type, key, label, entries) {
+  selectedFolder = null;
+  recomputeSelectedBranchFolderIds();
+  closeRenameFolderRow();
+  updateFolderActionButtons();
+  activeGroup = { type, key, label, ids: new Set(entries.map((e) => e.id)) };
+  groupListView = null;
+  renderFolderTree();
+  renderGroupHeader();
+  renderGroupListPanel();
+  renderResultsTable();
+}
+
+function renderGroupHeader() {
+  const bar = el('groupHeaderBar');
+  if (!bar) return;
+  if (!activeGroup) {
+    bar.hidden = true;
+    bar.textContent = '';
+    return;
+  }
+  bar.hidden = false;
+  bar.textContent = '';
+  const count = activeGroup.type === 'folder' ? bookmarkEntries.filter(matchesFolder).length : activeGroup.ids.size;
+  const label = document.createElement('span');
+  label.className = 'group-header-label';
+  label.textContent = i18n.t('groupViewing', { name: activeGroup.label, count: i18n.number(count) });
+  bar.appendChild(label);
+  const backBtn = document.createElement('button');
+  backBtn.type = 'button';
+  backBtn.textContent = i18n.t('backToAllBookmarks');
+  backBtn.addEventListener('click', showAllBookmarks);
+  bar.appendChild(backBtn);
+}
+
+function groupListItemRow(label, count, onClick) {
+  const row = document.createElement('div');
+  row.className = 'group-list-item';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'group-list-link';
+  btn.textContent = label;
+  btn.addEventListener('click', onClick);
+  row.appendChild(btn);
+  const countSpan = document.createElement('span');
+  countSpan.className = 'group-list-count';
+  countSpan.textContent = i18n.number(count);
+  row.appendChild(countSpan);
+  return row;
+}
+
+function renderUrlGroupListPanel(panel, type, groups) {
+  const list = document.createElement('div');
+  list.className = 'group-list';
+  for (const g of groups) {
+    const row = groupListItemRow(g.key, g.count, () => enterUrlGroup(type, g.key, g.key, g.entries));
+    list.appendChild(row);
+  }
+  if (groups.length === 0) {
+    const empty = document.createElement('p');
+    empty.textContent = i18n.t('noGroups');
+    list.appendChild(empty);
+  }
+  panel.appendChild(list);
+}
+
+function renderGroupListPanel() {
+  const panel = el('groupListPanel');
+  const normal = el('normalResultsView');
+  if (!panel || !normal) return;
+  panel.textContent = '';
+  if (!groupListView) {
+    panel.hidden = true;
+    normal.hidden = false;
+    return;
+  }
+  panel.hidden = false;
+  normal.hidden = true;
+  if (groupListView === 'uniqueUrls') {
+    renderUrlGroupListPanel(panel, 'url', uniqueUrlGroups(bookmarkEntries));
+  } else if (groupListView === 'duplicates') {
+    renderUrlGroupListPanel(panel, 'duplicate', duplicateGroups.map((g) => ({ key: g.url, count: g.entries.length, entries: g.entries })));
+  }
 }
 
 // Renaming a folder changes only workingTree (and anything exported from
@@ -306,6 +449,7 @@ function exportSelectedFolderBranch() {
 //     by the next deletion.
 let selectedIds = new Set();
 let lastDeletion = null;
+let lastDeletionGroupIds = null; // ids the most recent deletion removed from activeGroup.ids, if any -- restored by undoDeletion()
 
 // Every bookmark currently classified "confirmed dead" -- used both to
 // label the bulk checkbox and to compute its own checked/indeterminate
@@ -514,9 +658,14 @@ async function handleImportFile(file) {
     return;
   }
   // A fresh import means a fresh set of entries/ids — stale in-memory
-  // selection/undo state from a previous file would be meaningless here.
+  // selection/undo/group state from a previous file would be meaningless
+  // here (same reasoning as resetting collapse state on a real tree
+  // rebuild elsewhere in this file).
   selectedIds = new Set();
   lastDeletion = null;
+  lastDeletionGroupIds = null;
+  activeGroup = null;
+  groupListView = null;
   recomputeDuplicates();
   rebuildFolderTree();
   closeRenameFolderRow();
@@ -527,6 +676,8 @@ async function handleImportFile(file) {
   el('step-export').hidden = false;
   renderCounters();
   renderFolderTree();
+  renderGroupHeader();
+  renderGroupListPanel();
   renderResultsTable();
   renderDuplicates();
   renderCollectionStatus();
@@ -545,16 +696,21 @@ function renderCounters() {
   const container = el('counters');
   container.textContent = '';
   const extraCopies = duplicateGroups.reduce((n, g) => n + g.entries.length - 1, 0);
-  for (const [label, value] of [
-    [i18n.t('bookmarks'), bookmarkEntries.length],
-    [i18n.t('working'), working],
-    [i18n.t('deadLinks'), dead],
-    [i18n.t('skipped'), skipped],
-    [i18n.t('dupGroups'), duplicateGroups.length],
-    [i18n.t('extraCopies'), extraCopies],
+  for (const [label, value, onClick] of [
+    [i18n.t('bookmarks'), bookmarkEntries.length, showAllBookmarks],
+    [i18n.t('working'), working, null],
+    [i18n.t('deadLinks'), dead, null],
+    [i18n.t('skipped'), skipped, null],
+    [i18n.t('uniqueUrls'), uniqueUrlGroups(bookmarkEntries).length, () => openGroupListView('uniqueUrls')],
+    [i18n.t('dupGroups'), duplicateGroups.length, () => openGroupListView('duplicates')],
+    [i18n.t('extraCopies'), extraCopies, null],
   ]) {
-    const stat = document.createElement('div');
-    stat.className = 'stat';
+    const stat = document.createElement(onClick ? 'button' : 'div');
+    stat.className = onClick ? 'stat stat-link' : 'stat';
+    if (onClick) {
+      stat.type = 'button';
+      stat.addEventListener('click', onClick);
+    }
     const l = document.createElement('div');
     l.className = 'stat-label';
     l.textContent = label;
@@ -568,7 +724,7 @@ function renderCounters() {
 }
 
 function getFilteredEntries() {
-  let entries = bookmarkEntries.filter(matchesFolder);
+  let entries = bookmarkEntries.filter(matchesActiveGroup);
   if (uiMode === 'simple' && (simpleDeadOnlyFilter || simpleDupOnlyFilter)) {
     entries = entries.filter((e) => {
       const matchesDead = simpleDeadOnlyFilter && linktest.isConfirmedBroken(resultsByUrl[e.url]);
@@ -859,6 +1015,13 @@ function setScanButtonsDisabled(disabled) {
   el('btnRetestSelected').disabled = disabled;
   el('btnRetestFailed').disabled = disabled;
   el('btnRetestFolder').disabled = disabled;
+  // Stage 2 group operations -- gated against a running scan from the
+  // start, per the spec's "prevent conflicting operations during active
+  // scans" (mirrors dashboard.js's setScanButtonsDisabled()).
+  el('btnSelectGroup').disabled = disabled;
+  el('btnCopyUrls').disabled = disabled;
+  el('btnCopyTitlesUrls').disabled = disabled;
+  el('btnBackupSelected').disabled = disabled;
 }
 
 async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) {
@@ -994,12 +1157,15 @@ function exportWorkingCollection(format) {
 // unconditionally alongside the selected entries) -- selecting a subset of
 // bookmarks without their folders would otherwise silently flatten them to
 // root on export (the same defect the folder-hierarchy correction fixed).
-function exportSelected(format) {
-  if (selectedIds.size === 0) return;
+// `ids` defaults to the live selection; backupSelectedGroup() below passes
+// its own selection-or-group-fallback set instead, without touching the
+// real selectedIds state, reusing this exact hierarchy-walking logic.
+function exportSelected(format, ids = selectedIds) {
+  if (ids.size === 0) return;
   const byId = new Map(workingTree.map((e) => [e.id, e]));
   const neededFolderIds = new Set();
   for (const e of bookmarkEntries) {
-    if (!selectedIds.has(e.id)) continue;
+    if (!ids.has(e.id)) continue;
     let pid = e.parentId;
     while (pid != null && !neededFolderIds.has(pid)) {
       neededFolderIds.add(pid);
@@ -1007,12 +1173,59 @@ function exportSelected(format) {
       pid = parent ? parent.parentId : null;
     }
   }
-  const entries = workingTree.filter((e) => (e.isFolder && neededFolderIds.has(e.id)) || selectedIds.has(e.id));
+  const entries = workingTree.filter((e) => (e.isFolder && neededFolderIds.has(e.id)) || ids.has(e.id));
   if (format === 'html') {
     downloadFile('bookmarks-selected.html', importexport.generateNetscapeHtml(entries), 'text/html');
   } else {
     downloadFile('bookmarks-selected.json', importexport.generateJsonBackup(entries, resultsByUrl), 'application/json');
   }
+}
+
+/* ---------------- Stage 2: shared group operations ---------------- */
+
+async function copyUrls() {
+  const entries = getSelectionOrGroupEntries();
+  if (entries.length === 0) {
+    el('progress').textContent = i18n.t('nothingToCopy');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(formatUrlsList(entries));
+    el('progress').textContent = i18n.t('copiedUrls', { n: i18n.number(entries.length) });
+  } catch (err) {
+    el('progress').textContent = i18n.t('copyError', { error: err.message });
+  }
+}
+
+async function copyTitlesAndUrls() {
+  const entries = getSelectionOrGroupEntries();
+  if (entries.length === 0) {
+    el('progress').textContent = i18n.t('nothingToCopy');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(formatTitlesAndUrlsList(entries));
+    el('progress').textContent = i18n.t('copiedTitlesUrls', { n: i18n.number(entries.length) });
+  } catch (err) {
+    el('progress').textContent = i18n.t('copyError', { error: err.message });
+  }
+}
+
+// "Backup Selected (preserves folder hierarchy)" for the portable utility
+// IS exportSelected('json') -- there is no live store here to back up into
+// (no chrome.bookmarks, no persisted working-collection database), so a
+// downloadable file that already walks up every needed ancestor folder
+// (see exportSelected()'s own comment) is the hierarchy-preserving backup.
+// Reuses that function entirely; this is only a second, group-aware,
+// selection-or-fallback entry point into it.
+function backupSelectedGroup() {
+  const entries = getSelectionOrGroupEntries();
+  if (entries.length === 0) {
+    el('progress').textContent = i18n.t('nothingToBackup');
+    return;
+  }
+  exportSelected('json', new Set(entries.map((e) => e.id)));
+  el('progress').textContent = i18n.t('backedUp', { n: i18n.number(entries.length) });
 }
 
 // Removes every selected bookmark from workingTree only -- never touches
@@ -1040,6 +1253,15 @@ function deleteSelected() {
     workingTree.splice(removed[k].index, 1);
   }
   lastDeletion = removed; // already ascending by original index -- see undoDeletion()
+  // A 'url'/'duplicate' group's membership is a materialized id Set --
+  // record exactly which of its ids this deletion removed, so Undo can put
+  // back precisely those (and no others) without guessing.
+  if (activeGroup && activeGroup.ids) {
+    lastDeletionGroupIds = removed.map((r) => r.entry.id).filter((id) => activeGroup.ids.has(id));
+    for (const id of lastDeletionGroupIds) activeGroup.ids.delete(id);
+  } else {
+    lastDeletionGroupIds = null;
+  }
   selectedIds = new Set();
   bookmarkEntries = workingTree.filter((e) => !e.isFolder && e.url);
   recomputeDuplicates();
@@ -1048,6 +1270,7 @@ function deleteSelected() {
   renderDuplicates();
   renderCollectionStatus();
   renderActionBar();
+  renderGroupHeader();
 }
 
 // Re-inserts the most recent deletion's entries at their recorded original
@@ -1061,6 +1284,10 @@ function undoDeletion() {
     workingTree.splice(r.index, 0, r.entry);
   }
   lastDeletion = null;
+  if (activeGroup && activeGroup.ids && lastDeletionGroupIds) {
+    for (const id of lastDeletionGroupIds) activeGroup.ids.add(id);
+  }
+  lastDeletionGroupIds = null;
   bookmarkEntries = workingTree.filter((e) => !e.isFolder && e.url);
   recomputeDuplicates();
   renderCounters();
@@ -1068,6 +1295,7 @@ function undoDeletion() {
   renderDuplicates();
   renderCollectionStatus();
   renderActionBar();
+  renderGroupHeader();
 }
 
 // --- Lifecycle: explicit Exit button + heartbeat (covers the user just
@@ -1223,6 +1451,15 @@ el('btnClearSelection').addEventListener('click', () => {
   renderDuplicates();
 });
 el('btnUndoDelete').addEventListener('click', () => undoDeletion());
+
+el('btnSelectGroup').addEventListener('click', () => {
+  for (const id of getGroupMemberIds()) selectedIds.add(id);
+  renderActionBar();
+  renderResultsTable();
+});
+el('btnCopyUrls').addEventListener('click', copyUrls);
+el('btnCopyTitlesUrls').addEventListener('click', copyTitlesAndUrls);
+el('btnBackupSelected').addEventListener('click', backupSelectedGroup);
 
 el('btnAbout').addEventListener('click', () => el('aboutDialog').showModal());
 

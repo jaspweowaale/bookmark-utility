@@ -54,6 +54,15 @@ export async function removeBookmark(id) {
   return chrome.bookmarks.remove(id);
 }
 
+// Used by "Move Selected to Folder" -- chrome.bookmarks.move() keeps the
+// bookmark's id, title and url untouched; only parentId (and therefore
+// position) changes. index is intentionally never passed here, so a moved
+// bookmark always lands at the end of the target folder rather than at
+// some index meaningful only in its old parent.
+export async function moveBookmark(id, { parentId }) {
+  return chrome.bookmarks.move(id, { parentId });
+}
+
 export async function createBookmark({ parentId, index, title, url }) {
   const details = { parentId, title };
   if (typeof index === 'number') details.index = index;

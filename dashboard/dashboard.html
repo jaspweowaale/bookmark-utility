@@ -50,6 +50,9 @@
         <div id="folderTree" class="folder-tree"></div>
       </aside>
       <div class="results-area">
+        <div id="groupHeaderBar" class="group-header-bar" hidden></div>
+        <div id="groupListPanel" class="group-list-panel" hidden></div>
+        <div id="normalResultsView">
         <div class="toolbar">
           <input id="search" type="search" placeholder="Search title or URL" data-i18n-placeholder="search">
           <select id="statusFilter" multiple size="1" class="advanced-only"></select>
@@ -67,8 +70,16 @@
           <span id="selectedCount">0 selected</span>
           <button id="btnSelectAllVisible" data-i18n="selectVisible">Select All Visible</button>
           <button id="btnSelectConfirmedDead" data-i18n="selectDead">Select Confirmed Dead</button>
+          <button id="btnSelectGroup" data-i18n="selectGroup">Select Entire Group</button>
           <button id="btnDeselectAll" data-i18n="deselect">Deselect All</button>
+          <button id="btnCopyUrls" data-i18n="copyUrls">Copy URLs</button>
+          <button id="btnCopyTitlesUrls" data-i18n="copyTitlesUrls">Copy Titles + URLs</button>
+          <button id="btnBackupSelected" data-i18n="backupSelected">Backup Selected</button>
           <button id="btnRemoveSelected" class="btn-danger" data-i18n="removeSelected">Remove Selected</button>
+        </div>
+        <div class="toolbar move-bar">
+          <select id="moveFolderSelect"></select>
+          <button id="btnMoveSelected" data-i18n="moveSelected">Move Selected to Folder</button>
         </div>
         <p class="selection-note" data-i18n="extSelectionNote">Selecting never changes anything by itself — only "Remove Selected"
            removes bookmarks, and that always asks first. A backup is made before every removal and
@@ -93,6 +104,7 @@
           </thead>
           <tbody id="resultsBody"></tbody>
         </table>
+        </div>
       </div>
     </div>
   </section>

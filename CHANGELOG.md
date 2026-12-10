@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.1.6 (in development — Stage 2: interactive groups and bookmark management)
+
+- **Made the four header statistics clickable, both distributions.**
+  Bookmarks/Folders/Unique URLs/Duplicate groups in the extension (and
+  Bookmarks/Unique URLs/Duplicate groups — plus the existing folder-tree
+  sidebar for "Folders" — in the portable app) now open a navigable group:
+  a picker list for Folders/Unique URLs/Duplicate groups, or directly for
+  "Bookmarks" (clears back to everything). Entering a group shows a header
+  bar with the group's name, its member count, and a "← All Bookmarks"
+  control; clicking a group never modifies any bookmark. New shared,
+  reusable module `src/groups.js` (`groupBy()` plus `uniqueUrlGroups()`)
+  backs the Unique URLs/Duplicate groups views and is intended for future
+  analytics groupings (domain/TLD, country, activity category, scan status)
+  to reuse rather than reinvent.
+- **Added shared group operations to both distributions' selection toolbar:**
+  "Select Entire Group" (selects every member of the active group,
+  independent of any further search/status filter narrowing what's
+  currently visible), "Copy URLs" and "Copy Titles + URLs" (clipboard,
+  operating on the current selection or, if nothing is selected, the whole
+  active group), and "Backup Selected" — in the extension this reuses the
+  existing `storage.createBackup()`/Backups-tab recovery infrastructure
+  without removing anything; in the portable app (no live bookmark store
+  to back up into) it reuses the existing hierarchy-preserving
+  `exportSelected('json')` under a clearer, group-aware label. "Move
+  Selected to Folder" was added to the extension only (`chrome.bookmarks`
+  supports moving; the portable app's in-memory working collection has no
+  equivalent live store, so this is extension-only by design, not an
+  oversight). Pre-existing operations (Scan Selected, Export Selected,
+  Delete Selected in the extension, the portable app's existing reversible
+  Delete Selected/Undo Deletion) are unchanged and already worked
+  correctly regardless of which group, if any, is active, since selection
+  has always been independent of the current filter.
+- New Stage 2 group-operation buttons are disabled while a scan is active
+  (pre-existing Remove/Flag/Export buttons are unchanged in this respect).
+  See `STAGE2_SPEC.md` for the full specification this stage implements.
+
 ## 0.1.6 (in development — Stage 1: scan visibility and usability)
 
 - **Added a persistent frog progress bar for scans, both distributions.**
