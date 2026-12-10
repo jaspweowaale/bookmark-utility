@@ -16,6 +16,12 @@ import { i18n } from '../src/i18n.js';
 import { createScanProgress, recordScanResult } from '../src/scanprogress.js';
 import { buildScanBar } from '../src/scanbar.js';
 import { uniqueUrlGroups, formatUrlsList, formatTitlesAndUrlsList } from '../src/groups.js';
+import {
+  domainExtensionDistribution, registeredDomainDistribution, subdomainDistribution,
+  topDomains, healthDistribution, duplicateDistribution, folderSizeDistribution,
+  schemeDistribution, uniqueUrlCount, distinctDomainCount, capGroups,
+} from '../src/analytics.js';
+import { renderDonutChart, renderBarChart } from '../src/charts.js';
 
 const STATUS_KEYS = {
   working: 'working',
@@ -155,6 +161,7 @@ async function applyLanguage(value) {
   applyStaticI18n();
   applyMode();
   renderCounters();
+  renderAnalytics();
   renderFolderTree();
   renderGroupHeader();
   renderGroupListPanel();
@@ -335,6 +342,13 @@ function renderGroupHeader() {
   label.className = 'group-header-label';
   label.textContent = i18n.t('groupViewing', { name: activeGroup.label, count: i18n.number(count) });
   bar.appendChild(label);
+  if (activeGroup.source === 'analytics') {
+    const backToAnalyticsBtn = document.createElement('button');
+    backToAnalyticsBtn.type = 'button';
+    backToAnalyticsBtn.textContent = i18n.t('analyticsBackToAnalytics');
+    backToAnalyticsBtn.addEventListener('click', returnToAnalytics);
+    bar.appendChild(backToAnalyticsBtn);
+  }
   const backBtn = document.createElement('button');
   backBtn.type = 'button';
   backBtn.textContent = i18n.t('backToAllBookmarks');
@@ -390,6 +404,115 @@ function renderGroupListPanel() {
   } else if (groupListView === 'duplicates') {
     renderUrlGroupListPanel(panel, 'duplicate', duplicateGroups.map((g) => ({ key: g.url, count: g.entries.length, entries: g.entries })));
   }
+}
+
+/* ---------------- Stage 3: interactive analytics (mirrors dashboard.js) ---------------- */
+
+const ANALYTICS_LABEL_KEYS = {
+  'special:ip': 'analyticsKindIp',
+  'special:localhost': 'analyticsKindLocalhost',
+  'special:private': 'analyticsKindPrivate',
+  'special:unsupported-scheme': 'analyticsKindUnsupportedScheme',
+  working: 'working', redirected: 'redirected', skipped: 'skipped', untested: 'untested',
+  'dead-confirmed': 'deadConfirmed', 'could-not-verify': 'couldNotVerify',
+  unique: 'analyticsDupUnique', 'copies-2': 'analyticsDupCopies2', 'copies-3': 'analyticsDupCopies3', 'copies-4-plus': 'analyticsDupCopies4Plus',
+  '1-5': 'analyticsFolderSize1to5', '6-20': 'analyticsFolderSize6to20', '21-50': 'analyticsFolderSize21to50', '50+': 'analyticsFolderSize50plus',
+  https: 'analyticsSchemeHttps', http: 'analyticsSchemeHttp', other: 'analyticsSchemeOther',
+  '(none)': 'analyticsNoneLabel', '(other)': 'analyticsOtherLabel',
+};
+function analyticsGroupLabel(group) {
+  const i18nKey = ANALYTICS_LABEL_KEYS[group.key];
+  return i18nKey ? i18n.t(i18nKey) : String(group.key);
+}
+
+const ANALYTICS_SECTIONS = [
+  { type: 'domainExt', titleKey: 'analyticsDomainExt', chart: 'donut', compute: (ctx) => capGroups(domainExtensionDistribution(ctx.bookmarkEntries), 8) },
+  { type: 'registeredDomain', titleKey: 'analyticsRegisteredDomain', chart: 'bar', compute: (ctx) => capGroups(registeredDomainDistribution(ctx.bookmarkEntries), 12) },
+  { type: 'subdomain', titleKey: 'analyticsSubdomain', chart: 'donut', compute: (ctx) => capGroups(subdomainDistribution(ctx.bookmarkEntries), 8) },
+  { type: 'topDomains', titleKey: 'analyticsTopDomains', chart: 'bar', compute: (ctx) => topDomains(ctx.bookmarkEntries).slice(0, 10) },
+  { type: 'health', titleKey: 'analyticsHealth', chart: 'donut', compute: (ctx) => healthDistribution(ctx.bookmarkEntries, ctx.resultsByUrl) },
+  { type: 'duplicates', titleKey: 'analyticsDuplicates', chart: 'donut', compute: (ctx) => duplicateDistribution(ctx.bookmarkEntries, ctx.duplicateGroups) },
+  { type: 'folderSize', titleKey: 'analyticsFolderSize', chart: 'bar', compute: (ctx) => folderSizeDistribution(ctx.bookmarkEntries, ctx.workingTree) },
+  { type: 'scheme', titleKey: 'analyticsScheme', chart: 'donut', compute: (ctx) => schemeDistribution(ctx.bookmarkEntries) },
+];
+
+function renderAnalytics() {
+  const container = el('analyticsPanels');
+  if (!container) return;
+  container.textContent = '';
+  if (bookmarkEntries.length === 0) {
+    const empty = document.createElement('p');
+    empty.textContent = i18n.t('analyticsNoData');
+    container.appendChild(empty);
+    return;
+  }
+  const ctx = { bookmarkEntries, resultsByUrl, duplicateGroups, workingTree };
+  for (const section of ANALYTICS_SECTIONS) {
+    const groups = section.compute(ctx);
+    const block = document.createElement('div');
+    block.className = 'analytics-block';
+
+    const h3 = document.createElement('h3');
+    h3.textContent = i18n.t(section.titleKey);
+    block.appendChild(h3);
+
+    const totalEntries = groups.flatMap((g) => g.entries);
+    const summary = document.createElement('p');
+    summary.className = 'analytics-summary';
+    summary.textContent = i18n.t('analyticsSummaryLine', {
+      count: i18n.number(totalEntries.length),
+      unique: i18n.number(uniqueUrlCount(totalEntries)),
+      domains: i18n.number(distinctDomainCount(totalEntries)),
+    });
+    block.appendChild(summary);
+
+    const chartContainer = document.createElement('div');
+    chartContainer.className = 'analytics-chart';
+    const onSelect = (g) => enterAnalyticsGroup(section.type, g);
+    const renderFn = section.chart === 'donut' ? renderDonutChart : renderBarChart;
+    const rendered = renderFn(chartContainer, { groups, labelFor: analyticsGroupLabel, onSelect });
+    if (!rendered) {
+      const empty = document.createElement('p');
+      empty.textContent = i18n.t('analyticsNoData');
+      chartContainer.appendChild(empty);
+    }
+    block.appendChild(chartContainer);
+    container.appendChild(block);
+  }
+}
+
+// Portable has no tab system (a single scrolling page of workflow-step
+// cards) -- "switch to Results"/"return to Analytics" means scroll the
+// relevant card into view, not activate a tab.
+function enterAnalyticsGroup(type, group) {
+  selectedFolder = null;
+  recomputeSelectedBranchFolderIds();
+  closeRenameFolderRow();
+  updateFolderActionButtons();
+  activeGroup = { type: `analytics:${type}`, key: group.key, label: analyticsGroupLabel(group), ids: new Set(group.entries.map((e) => e.id)), source: 'analytics' };
+  groupListView = null;
+  renderFolderTree();
+  renderGroupHeader();
+  renderGroupListPanel();
+  renderResultsTable();
+  const step = el('step-scan');
+  if (step) step.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function returnToAnalytics() {
+  selectedFolder = null;
+  recomputeSelectedBranchFolderIds();
+  closeRenameFolderRow();
+  updateFolderActionButtons();
+  activeGroup = null;
+  groupListView = null;
+  renderFolderTree();
+  renderGroupHeader();
+  renderGroupListPanel();
+  renderResultsTable();
+  renderAnalytics();
+  const step = el('step-analytics');
+  if (step) step.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // Renaming a folder changes only workingTree (and anything exported from
@@ -673,8 +796,10 @@ async function handleImportFile(file) {
   el('importSummary').textContent = i18n.t('imported', { n: i18n.number(bookmarkEntries.length) });
   el('step-scan').hidden = false;
   el('step-clean').hidden = false;
+  el('step-analytics').hidden = false;
   el('step-export').hidden = false;
   renderCounters();
+  renderAnalytics();
   renderFolderTree();
   renderGroupHeader();
   renderGroupListPanel();
@@ -993,6 +1118,7 @@ function saveEdit(entry, newTitle, newUrl) {
   editingEntryId = null;
   recomputeDuplicates();
   renderCounters();
+  renderAnalytics();
   renderResultsTable();
   renderDuplicates();
   renderCollectionStatus();
@@ -1087,6 +1213,7 @@ async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) 
             lastRenderAt = now;
             renderResultsTable();
             renderCounters();
+            renderAnalytics();
             renderCollectionStatus();
           }
         },
@@ -1103,6 +1230,7 @@ async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) 
     const wasStopped = scanStopRequested;
     renderResultsTable();
     renderCounters();
+    renderAnalytics();
     renderCollectionStatus();
     scanActive = false;
     scanStopRequested = false;
@@ -1266,6 +1394,7 @@ function deleteSelected() {
   bookmarkEntries = workingTree.filter((e) => !e.isFolder && e.url);
   recomputeDuplicates();
   renderCounters();
+  renderAnalytics();
   renderResultsTable();
   renderDuplicates();
   renderCollectionStatus();
@@ -1291,6 +1420,7 @@ function undoDeletion() {
   bookmarkEntries = workingTree.filter((e) => !e.isFolder && e.url);
   recomputeDuplicates();
   renderCounters();
+  renderAnalytics();
   renderResultsTable();
   renderDuplicates();
   renderCollectionStatus();

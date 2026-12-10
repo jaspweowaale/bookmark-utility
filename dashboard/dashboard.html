@@ -22,6 +22,7 @@
   <button class="tab-btn active" data-tab="results" data-i18n="results">Results</button>
   <button class="tab-btn advanced-only" data-tab="duplicates" data-i18n="duplicates">Duplicates</button>
   <button class="tab-btn advanced-only" data-tab="importexport" data-i18n="importExport">Import / Export</button>
+  <button class="tab-btn" data-tab="analytics" data-i18n="analyticsTab">Analytics</button>
   <button class="tab-btn" data-tab="backups" data-i18n="backupsSettings">Backups &amp; Settings</button>
 </nav>
 
@@ -112,6 +113,10 @@
   <section id="tab-duplicates" class="tab-panel">
     <p data-i18n="extDupNote">Duplicate URLs may exist intentionally in different folders. Nothing here is removed automatically — pick which copy (or copies) to keep per group.</p>
     <div id="duplicatesList"></div>
+  </section>
+
+  <section id="tab-analytics" class="tab-panel">
+    <div id="analyticsPanels" class="analytics-panels"></div>
   </section>
 
   <section id="tab-importexport" class="tab-panel">

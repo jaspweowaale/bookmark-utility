@@ -7,7 +7,7 @@
 import { DONATION_LINKS } from './donation.js';
 import { i18n } from './i18n.js';
 
-export const APP_VERSION = '0.1.5';
+export const APP_VERSION = '1.0.2';
 export const PUBLISHER = 'Holistic Data';
 export const WEBSITE_URL = 'https://holisticdata.com';
 export const LICENSE_NAME = 'MIT';

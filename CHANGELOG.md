@@ -1,6 +1,38 @@
 # Changelog
 
-## 0.1.6 (in development — Stage 2: interactive groups and bookmark management)
+## 1.0.2 (in development — Stage 3: interactive analytics)
+
+- **Added an Analytics view to both distributions** (a new "Analytics" tab
+  in the extension; a new "5. Analytics" step in the portable app, shown
+  once bookmarks are imported), covering the eight required distributions:
+  domain extension, registered domain, subdomain, most-bookmarked domains,
+  bookmark health, duplicates, folder size, and HTTP vs HTTPS. Every
+  donut-chart segment, bar, and legend entry is independently clickable
+  and opens the exact bookmark collection it represents — reusing Stage
+  2's shared group-management mechanism (group header bar, Select Entire
+  Group, Copy URLs/Titles+URLs, Backup Selected, Scan/Export/Delete
+  Selected, combined search/status filtering) unchanged. A second "← Back
+  to Analytics" control appears alongside the existing "← All Bookmarks"
+  one specifically for analytics-entered groups.
+- New pure, dependency-free modules: `src/domains.js` (host/domain
+  parsing — IP/localhost/private-address/unsupported-scheme detection
+  reuses the existing scan engine's own `isExcludedHost()`, so "what's
+  safe to probe" and "what's a real domain" can never disagree; a
+  documented, bounded list of common multi-part public suffixes like
+  `.co.uk`/`.com.vn`, not the full Public Suffix List), `src/analytics.js`
+  (the eight distributions, each producing the same shared group shape
+  Stage 2 already uses, plus a `capGroups()` helper that merges a long
+  tail into an "Other" bucket so a pie/donut stays legible), and
+  `src/charts.js` (native SVG donut charts and CSS bar charts — no
+  charting library, no CDN, nothing leaves the device). 109/109 unit
+  tests (22 new, covering domain parsing and every distribution).
+- Chrome Web Store/GitHub/website version renumbered from the previously
+  planned `0.1.6` to `1.0.2` for this release (decision made outside this
+  session) — `manifest.json` and the About dialog's version string are
+  updated; `0.1.0`–`0.1.5`'s published history and every prior commit are
+  unchanged.
+
+## 1.0.2 (in development — Stage 2: interactive groups and bookmark management)
 
 - **Made the four header statistics clickable, both distributions.**
   Bookmarks/Folders/Unique URLs/Duplicate groups in the extension (and
@@ -36,7 +68,7 @@
   (pre-existing Remove/Flag/Export buttons are unchanged in this respect).
   See `STAGE2_SPEC.md` for the full specification this stage implements.
 
-## 0.1.6 (in development — Stage 1: scan visibility and usability)
+## 1.0.2 (in development — Stage 1: scan visibility and usability)
 
 - **Added a persistent frog progress bar for scans, both distributions.**
   Starting a scan now shows a horizontal progress indicator — reusing the

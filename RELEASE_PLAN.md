@@ -62,6 +62,44 @@ screenshots preserved at
 locally only — still no tag, no GitHub push, no rebuild of the
 distributable zips, no website/CWS changes.
 
+**Version renumbering (2026-12-10, confirmed): the next public release is
+`1.0.2`, replacing the previously planned `0.1.6`.** This is a decision
+made outside this session, confirmed before Stage 3 began. `manifest.json`
+and the About dialog's `APP_VERSION` are updated to `1.0.2`; `CHANGELOG.md`'s
+in-development Stage 1/2/3 headings are renumbered from `0.1.6` to `1.0.2`
+to match (their content is unchanged, only the version label). This does
+NOT touch any already-published history: `0.1.0` through `0.1.5` remain
+exactly as released, and no existing git commit, tag, or GitHub release is
+altered.
+
+**Update (2026-12-10, same session): Stage 3 (interactive analytics)
+implemented.** A new Analytics view in both distributions (extension tab;
+portable workflow step) covers all eight required distributions (domain
+extension, registered domain, subdomain, most-bookmarked domains,
+bookmark health, duplicates, folder size, HTTP vs HTTPS), each rendered as
+a clickable donut or bar chart reusing Stage 2's group-management
+mechanism unchanged. New pure modules `src/domains.js`/`src/analytics.js`/
+`src/charts.js`. 109/109 unit tests (22 new). Live-verified via CDP in
+both distributions with real seeded data, light and dark mode; screenshots
+preserved at `screenshots/stage3-analytics/`. Full spec preserved at
+`STAGE3_SPEC.md`; see `CHANGELOG.md`'s `1.0.2` Stage 3 entry for detail.
+Committed locally only — still no tag, no GitHub push, no rebuild of the
+distributable zips, no website/CWS submission. This project's own
+`CLAUDE.md` ("Every functional change touches seven things") and the
+`feedback_bookmark_utility_release_checklist` memory remain the
+authoritative release checklist; for `1.0.2` specifically that means:
+GitHub tag + release with both distribution zips, rebuilt
+`dist\portable-v1.0.2\`/`dist\extension-v1.0.2\` packages, updated
+Holistic Data product-page download links/screenshots, updated release
+notes, and a new Chrome Web Store submission. Added to that checklist for
+this release specifically: a **manual clipboard-permission verification**
+acceptance item — `navigator.clipboard.writeText()` requires a focused,
+real user-gesture context that this session's headless CDP automation
+cannot grant (observed directly this session: the call correctly failed
+with "Document is not focused" under automation), so Copy URLs/Copy
+Titles+URLs must be manually clicked once in a real, interactive browser
+window before this release ships, per the Stage 3 spec's "Safety" section.
+
 **v0.1.5 update (2026-12-09): Vietnamese localization.** Both distributions
 now support English/Vietnamese (System default / English / Tiếng Việt),
 selectable from a header dropdown in the dashboard and portable UI, shared
