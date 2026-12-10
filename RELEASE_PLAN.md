@@ -83,6 +83,40 @@ mechanism unchanged. New pure modules `src/domains.js`/`src/analytics.js`/
 both distributions with real seeded data, light and dark mode; screenshots
 preserved at `screenshots/stage3-analytics/`. Full spec preserved at
 `STAGE3_SPEC.md`; see `CHANGELOG.md`'s `1.0.2` Stage 3 entry for detail.
+**Update (2026-12-10, same session): Stage 4 (geography + website activity
+classification) partially implemented.** Website activity classification
+is fully implemented and verified (both distributions): automatic
+deterministic classification, a new "Category" column with manual
+per-bookmark correction and persistent custom categories, and a clickable
+analytics chart. Geographical analytics is implemented as country-code-
+domain association (bookmark counts/percentages per country, an "Unknown/
+unassigned" bucket, click-to-group navigation, a clear disclosure note) —
+**but the actual interactive visual world map (zoom/pan/country shading)
+is deferred**, per the Stage 4 spec's own instruction to evaluate existing
+bundled assets first and request approval before introducing a new map
+dataset. This project has no existing locally-bundled map/boundary-
+geometry asset (confirmed by searching `icons/`/`branding/` and the whole
+repo for map/geojson/topojson files — none found), so rendering actual
+country shapes needs a new dataset the user has not yet chosen or
+approved. Options presented for that decision (asked, not yet answered as
+of this entry): (a) a small, hand-written low-fidelity world map (a few
+dozen simplified regions or per-country centroid markers) authored
+directly for this project, zero licensing risk, lower visual fidelity;
+(b) a specific named public-domain dataset such as Natural Earth 1:110m
+(explicitly public domain, no attribution required) vendored as a local
+static SVG/GeoJSON file, higher fidelity, needs the user's go-ahead to
+add a new bundled asset of that size; (c) defer the visual map itself to
+a later stage and ship Stage 4's country-list/percentage/navigation
+functionality as the complete geographical feature for `1.0.2`. 123/123
+unit tests (14 new); live CDP-verified in both distributions with real
+seeded ccTLD/category data, light+dark; screenshots in
+`screenshots/stage4-geography-categories/`. One explicit safety
+verification performed per the spec: a cross-group selection scenario
+(select in group A, navigate to an unrelated group B without clearing,
+select there too, then Remove Selected) correctly showed the full
+combined count in the confirmation dialog before any deletion — no
+defect found. Committed locally only.
+
 Committed locally only — still no tag, no GitHub push, no rebuild of the
 distributable zips, no website/CWS submission. This project's own
 `CLAUDE.md` ("Every functional change touches seven things") and the
@@ -99,6 +133,19 @@ cannot grant (observed directly this session: the call correctly failed
 with "Document is not focused" under automation), so Copy URLs/Copy
 Titles+URLs must be manually clicked once in a real, interactive browser
 window before this release ships, per the Stage 3 spec's "Safety" section.
+**A second acceptance item added this session (Stage 4)**: `src/domains.js`'s
+`MULTI_PART_SUFFIXES` list is a deliberately bounded ~80-entry set of
+common multi-part public suffixes (`.co.uk`, `.com.vn`, etc.), not the
+full ~9000-entry Mozilla/IANA Public Suffix List — a domain under an
+unlisted multi-part suffix is read with the wrong registered-domain
+boundary (disclosed in that file's own comments). Retained as an open
+acceptance item: expand this list (or adopt a vendored PSL subset, itself
+requiring the same approval process as the world-map dataset) if broader
+coverage is needed before relying on the Registered Domain/Geography
+analytics for a collection with many non-English or less-common ccTLD
+bookmarks. Selection-safety-after-group-change was verified this session
+with no defect found (see the Stage 4 entry above) — closed, not an open
+acceptance item.
 
 **v0.1.5 update (2026-12-09): Vietnamese localization.** Both distributions
 now support English/Vietnamese (System default / English / Tiếng Việt),

@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.0.2 (in development — Stage 4: geographical and website activity analytics)
+
+- **Added a "Geographical distribution (by domain)" analytics block, both
+  distributions.** Groups bookmarks by the country associated with their
+  domain's country-code top-level domain (e.g. `.vn`, `.co.uk`, `.com.vn`),
+  with a single "Unknown / unassigned" bucket for every generic domain
+  (`.com`, `.org`, etc.), unrecognized ccTLD, or ccTLD commonly repurposed
+  as a generic/brand domain (`.io`, `.me`, `.co`, and similar — excluded
+  from country assignment on purpose). Each country/unknown row shows its
+  bookmark count and percentage and is clickable, same group-navigation
+  mechanism as every other analytics section. A visible disclosure note
+  states plainly that this is domain-registration association, not a
+  verified business or server location. New pure module `src/geography.js`.
+  **The visual interactive world map (zoom/pan/country shading) itself is
+  NOT included this stage** — it requires a country-boundary-geometry
+  dataset this project does not currently have a locally-bundled source
+  for, which needs an explicit licensing decision before any such dataset
+  is added; see `RELEASE_PLAN.md`'s Stage 4 entry for the options
+  presented and awaiting a decision.
+- **Added a "Website activity classification" analytics block, both
+  distributions**, plus a new "Category" column in both distributions'
+  results table. Automatic classification (technology, news, shopping,
+  education, entertainment, finance, travel, sports, government, social
+  media, business, or unclassified) is deterministic and local-only,
+  based only on the bookmark's own domain and title — primarily a
+  reviewed domain list, a `.gov`/`.edu` suffix check, and a conservative
+  title-keyword fallback; absent a recognizable signal a bookmark stays
+  "Unclassified" rather than being guessed. A manual per-bookmark
+  correction (including a free-typed, persistent custom category name)
+  always overrides the automatic classification, and persists in a new
+  `categoryAssignments` store (both distributions' storage layer; keyed
+  by the bookmark's stable id, same rule Stage 2 established for group
+  identifiers). New pure module `src/categories.js`.
+- **Verified a specific cross-group selection safety scenario** (per this
+  stage's explicit "hidden-selection safety" requirement): selecting
+  bookmarks in one analytics-entered group, navigating to a completely
+  different group without clearing selection, and selecting more there —
+  the resulting "Remove Selected" confirmation dialog accurately showed
+  the full combined count across both groups before any deletion, and a
+  backup is still created first. No defect found; this was already
+  correct given Stage 2's existing selection-is-independent-of-the-active-
+  filter design, now explicitly tested and recorded.
+- 123/123 unit tests (14 new: `tests/unit/geography.test.js`,
+  `tests/unit/categories.test.js`). Live CDP-verified in both
+  distributions with real seeded data (varied ccTLDs, auto-classified and
+  manually-recategorized bookmarks, a custom category), light and dark
+  mode; screenshots in `screenshots/stage4-geography-categories/`.
+
 ## 1.0.2 (in development — Stage 3: interactive analytics)
 
 - **Added an Analytics view to both distributions** (a new "Analytics" tab

@@ -1,6 +1,9 @@
 const DB_NAME = 'bookmark-manager';
-const DB_VERSION = 1;
-const STORE_NAMES = ['results', 'flags', 'backups', 'settings', 'reviewWorkspace', 'manualVerification'];
+// Bumped 1 -> 2 to add the 'categoryAssignments' store (Stage 4) --
+// onupgradeneeded only runs on a version increase, so a user with an
+// existing v1 database would never get the new store without this.
+const DB_VERSION = 2;
+const STORE_NAMES = ['results', 'flags', 'backups', 'settings', 'reviewWorkspace', 'manualVerification', 'categoryAssignments'];
 
 let dbPromise = null;
 
@@ -16,6 +19,10 @@ function openDb() {
       if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
       if (!db.objectStoreNames.contains('reviewWorkspace')) db.createObjectStore('reviewWorkspace', { keyPath: 'id', autoIncrement: true });
       if (!db.objectStoreNames.contains('manualVerification')) db.createObjectStore('manualVerification', { keyPath: 'url' });
+      // Keyed by bookmark id (NOT url) -- same "stable identifier" rule
+      // Stage 2's url/duplicate groups already follow, so a manual category
+      // assignment survives a title/URL edit of the same bookmark.
+      if (!db.objectStoreNames.contains('categoryAssignments')) db.createObjectStore('categoryAssignments', { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -80,6 +87,7 @@ export const backups = makeStoreApi('backups');
 export const settings = makeStoreApi('settings');
 export const reviewWorkspace = makeStoreApi('reviewWorkspace');
 export const manualVerification = makeStoreApi('manualVerification');
+export const categoryAssignments = makeStoreApi('categoryAssignments');
 
 export async function getSetting(key, defaultValue) {
   const rec = await settings.get(key);
@@ -101,6 +109,13 @@ export async function getManualVerificationByUrl() {
   const all = await manualVerification.getAll();
   const map = {};
   for (const m of all) map[m.url] = m;
+  return map;
+}
+
+export async function getCategoryAssignmentsById() {
+  const all = await categoryAssignments.getAll();
+  const map = {};
+  for (const a of all) map[a.id] = a;
   return map;
 }
 

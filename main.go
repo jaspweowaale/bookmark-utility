@@ -475,6 +475,7 @@ var storeConfigs = map[string]storeConfig{
 	"settings":           {KeyField: "key"},
 	"reviewWorkspace":    {KeyField: "id", AutoIncrement: true},
 	"manualVerification": {KeyField: "url"},
+	"categoryAssignments": {KeyField: "id"},
 }
 
 func storePath(storeName string) (string, error) {

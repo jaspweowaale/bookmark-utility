@@ -17,6 +17,8 @@ import {
   schemeDistribution, uniqueUrlCount, distinctDomainCount, capGroups,
 } from '../src/analytics.js';
 import { renderDonutChart, renderBarChart } from '../src/charts.js';
+import { geographyDistribution } from '../src/geography.js';
+import { categoryDistribution, effectiveCategory, allCategoryOptions } from '../src/categories.js';
 
 const STATUS_KEYS = {
   working: 'working',
@@ -37,6 +39,8 @@ let flatEntries = [];
 let bookmarkEntries = [];
 let resultsByUrl = {};
 let manualVerificationByUrl = {};
+let categoryAssignmentsById = {}; // { [bookmarkId]: { id, category, assignedAt } } -- manual website-activity-category overrides, see src/categories.js's effectiveCategory()
+let categoryCustomEditingId = null; // id of the single row currently showing the "Other..." custom-category text input, or null
 let duplicateGroups = [];
 let duplicateCountByUrl = new Map();
 let selectedFolder = null; // folder node {id, parentId, title, fullPath, children}, or null for "all" -- id is the stable identifier this is keyed by; title/path are never used for matching
@@ -196,6 +200,7 @@ async function init() {
   const manualAll = await storage.manualVerification.getAll();
   manualVerificationByUrl = {};
   for (const m of manualAll) manualVerificationByUrl[m.url] = m;
+  categoryAssignmentsById = await storage.getCategoryAssignmentsById();
 
   recomputeDuplicates();
   // Neither of these is read from storage on load, by design: every start
@@ -466,6 +471,30 @@ function analyticsGroupLabel(group) {
   return i18nKey ? i18n.t(i18nKey) : String(group.key);
 }
 
+const CATEGORY_LABEL_KEYS = {
+  technology: 'categoryTechnology', news: 'categoryNews', shopping: 'categoryShopping',
+  education: 'categoryEducation', entertainment: 'categoryEntertainment', finance: 'categoryFinance',
+  travel: 'categoryTravel', sports: 'categorySports', government: 'categoryGovernment',
+  socialMedia: 'categorySocialMedia', business: 'categoryBusiness', unclassified: 'categoryUnclassified',
+  '(other)': 'analyticsOtherLabel',
+};
+// Built-in category keys translate via the lookup above; a user-defined
+// custom category name (never in CATEGORY_LABEL_KEYS) passes through
+// verbatim -- it has no translation, it IS the display text the user typed.
+function categoryLabel(key) {
+  const i18nKey = CATEGORY_LABEL_KEYS[key];
+  return i18nKey ? i18n.t(i18nKey) : String(key);
+}
+
+// 'unknown' and '(other)' (from capGroups) need translating; every other
+// key is already a human-readable country name (geographyDistribution's
+// own labelFn already resolved ISO codes to names -- see src/geography.js).
+function geoLabel(group) {
+  if (group.key === 'unknown') return i18n.t('geoUnknown');
+  if (group.key === '(other)') return i18n.t('analyticsOtherLabel');
+  return group.label;
+}
+
 // One entry per required Stage 3 distribution. `compute` receives the
 // shared ctx (current bookmarkEntries/resultsByUrl/duplicateGroups/
 // flatEntries) so every section reads the exact same live data
@@ -479,6 +508,16 @@ const ANALYTICS_SECTIONS = [
   { type: 'duplicates', titleKey: 'analyticsDuplicates', chart: 'donut', compute: (ctx) => duplicateDistribution(ctx.bookmarkEntries, ctx.duplicateGroups) },
   { type: 'folderSize', titleKey: 'analyticsFolderSize', chart: 'bar', compute: (ctx) => folderSizeDistribution(ctx.bookmarkEntries, ctx.flatEntries) },
   { type: 'scheme', titleKey: 'analyticsScheme', chart: 'donut', compute: (ctx) => schemeDistribution(ctx.bookmarkEntries) },
+  {
+    type: 'geography', titleKey: 'analyticsGeography', chart: 'bar', noteKey: 'analyticsGeographyNote',
+    compute: (ctx) => capGroups(geographyDistribution(ctx.bookmarkEntries), 10),
+    labelFor: (g, total) => i18n.t('geoRowLabel', { name: geoLabel(g), percent: total ? Math.round((g.count / total) * 100) : 0 }),
+  },
+  {
+    type: 'category', titleKey: 'analyticsCategory', chart: 'donut',
+    compute: (ctx) => capGroups(categoryDistribution(ctx.bookmarkEntries, ctx.categoryAssignmentsById), 10),
+    labelFor: (g) => categoryLabel(g.key),
+  },
 ];
 
 function renderAnalytics() {
@@ -491,7 +530,7 @@ function renderAnalytics() {
     container.appendChild(empty);
     return;
   }
-  const ctx = { bookmarkEntries, resultsByUrl, duplicateGroups, flatEntries };
+  const ctx = { bookmarkEntries, resultsByUrl, duplicateGroups, flatEntries, categoryAssignmentsById };
   for (const section of ANALYTICS_SECTIONS) {
     const groups = section.compute(ctx);
     const block = document.createElement('div');
@@ -511,11 +550,19 @@ function renderAnalytics() {
     });
     block.appendChild(summary);
 
+    if (section.noteKey) {
+      const note = document.createElement('p');
+      note.className = 'analytics-summary analytics-disclosure';
+      note.textContent = i18n.t(section.noteKey);
+      block.appendChild(note);
+    }
+
     const chartContainer = document.createElement('div');
     chartContainer.className = 'analytics-chart';
     const onSelect = (g) => enterAnalyticsGroup(section.type, g);
+    const labelFor = section.labelFor ? (g) => section.labelFor(g, totalEntries.length) : analyticsGroupLabel;
     const renderFn = section.chart === 'donut' ? renderDonutChart : renderBarChart;
-    const rendered = renderFn(chartContainer, { groups, labelFor: analyticsGroupLabel, onSelect });
+    const rendered = renderFn(chartContainer, { groups, labelFor, onSelect });
     if (!rendered) {
       const empty = document.createElement('p');
       empty.textContent = i18n.t('analyticsNoData');
@@ -557,6 +604,73 @@ function returnToAnalytics() {
   renderGroupListPanel();
   renderResultsTable();
   renderAnalytics();
+}
+
+/* ---------------- Stage 4: website activity category (manual + auto) ---------------- */
+
+async function saveCategoryAssignment(id, category) {
+  const record = { id, category, assignedAt: Date.now() };
+  await storage.categoryAssignments.put(record);
+  categoryAssignmentsById[id] = record;
+  renderAnalytics();
+}
+
+// A per-row <select> of every known category (built-ins + unclassified +
+// any custom category already in use) plus a trailing "Other..." option
+// that swaps the cell to a plain text input -- same pattern this file
+// already uses for renaming a folder (swap to an input, Save/Cancel)
+// rather than a blocking native prompt().
+function buildCategoryCell(entry) {
+  const td = document.createElement('td');
+  if (categoryCustomEditingId === entry.id) {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'category-custom-input';
+    input.placeholder = i18n.t('categoryCustomPlaceholder');
+    const saveBtn = document.createElement('button');
+    saveBtn.textContent = i18n.t('save');
+    saveBtn.addEventListener('click', async () => {
+      const value = input.value.trim();
+      if (!value) return;
+      await saveCategoryAssignment(entry.id, value);
+      categoryCustomEditingId = null;
+      renderResultsTable();
+    });
+    const cancelBtn = document.createElement('button');
+    cancelBtn.textContent = i18n.t('cancel');
+    cancelBtn.addEventListener('click', () => {
+      categoryCustomEditingId = null;
+      renderResultsTable();
+    });
+    td.appendChild(input);
+    td.appendChild(saveBtn);
+    td.appendChild(cancelBtn);
+    return td;
+  }
+
+  const currentCategory = effectiveCategory(entry, categoryAssignmentsById);
+  const select = document.createElement('select');
+  for (const value of allCategoryOptions(categoryAssignmentsById)) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = categoryLabel(value);
+    if (value === currentCategory) opt.selected = true;
+    select.appendChild(opt);
+  }
+  const otherOpt = document.createElement('option');
+  otherOpt.value = '__other__';
+  otherOpt.textContent = i18n.t('categoryOther');
+  select.appendChild(otherOpt);
+  select.addEventListener('change', () => {
+    if (select.value === '__other__') {
+      categoryCustomEditingId = entry.id;
+      renderResultsTable();
+      return;
+    }
+    saveCategoryAssignment(entry.id, select.value);
+  });
+  td.appendChild(select);
+  return td;
 }
 
 function groupListItemRow(label, count, onClick) {
@@ -955,6 +1069,8 @@ function buildRow(row) {
   });
   tdManual.appendChild(select);
   tr.appendChild(tdManual);
+
+  tr.appendChild(buildCategoryCell(entry));
 
   const tdRetest = document.createElement('td');
   const retestBtn = document.createElement('button');
