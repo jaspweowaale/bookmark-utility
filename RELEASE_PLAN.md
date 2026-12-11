@@ -434,7 +434,27 @@ executed.** All four publication steps completed and verified:
 Nothing further pending from this release's own scope. Any follow-up
 (native Vietnamese review of CWS copy, a refreshed Vietnamese-interface
 screenshot, promo-tile regeneration) is optional future work, not part
-of this authorization.
+of this authorization — tracked at `V1.0.3_BACKLOG.md`.
+
+**End-of-day checkpoint (2026-12-11, later same day): re-verified, no
+rebuilds.** Git `main`/`origin/main` both at `f5b1cd4`, tag `v1.0.2` at
+`b2cb089` (the Stage 5C code commit, not the later docs-only commit —
+correct, a tag should point at the released code). GitHub release
+`v1.0.2` still `Latest`, both assets still `uploaded` at their recorded
+sizes. Website homepage and product page still `200` with v1.0.2
+download links intact. **Chrome Web Store re-checked and changed since
+the original submission: v1.0.2 is now `PUBLISHED` at 100% deployment**
+(no `submittedItemRevisionStatus` at all — Google's review completed
+between the original submission and this checkpoint, same fast turnaround
+previously seen for v0.1.5). The Store listing's description text and
+screenshots were still never touched via API (no such endpoint) — see
+`dist\store-assets\cws-listing-draft.md`'s manual-dashboard addendum,
+now tracked at `V1.0.3_BACKLOG.md` alongside the stale Vietnamese
+website screenshot and the still-unreviewed Vietnamese translation copy.
+Stopped one leftover project process before shutdown: the release
+portable backend (`bookmarkutility.exe`, PID 4060, port 54536) opened
+earlier in Brave for manual review — confirmed by path/port before
+stopping, no other project-related processes found running.
 
 Everything below this point describes the **pre-release planning state**
 (current version read "0.1.0, unpublished" at the time it was written) and

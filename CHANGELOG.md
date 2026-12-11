@@ -1,8 +1,9 @@
 # Changelog
 
-## 1.0.2 (2026-12-11) — released on GitHub and as a portable download;
-Chrome Web Store update submitted, PENDING_REVIEW (v0.1.5 stays published
-meanwhile)
+## 1.0.2 (2026-12-11) — released on GitHub, as a portable download, and
+on the Chrome Web Store (PUBLISHED at 100%, confirmed same day — Google's
+review completed faster than the PENDING_REVIEW state originally recorded
+at submission time)
 
 - **Stage 5C corrections** (full spec preserved at `STAGE5C_SPEC.md`),
   addressing owner feedback that the portable interface still carried
