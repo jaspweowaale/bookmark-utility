@@ -189,6 +189,7 @@ async function applyLanguage(value) {
   applyMode();
   renderStatusFilterPills();
   renderCounters();
+  renderAnalyticsSubnav();
   renderAnalytics();
   renderGroupHeader();
   renderGroupListPanel();
@@ -255,6 +256,7 @@ async function init() {
   updateFolderActionButtons();
   renderStatusFilterPills();
   renderCounters();
+  renderAnalyticsSubnav();
   renderAnalytics();
   renderGroupHeader();
   renderGroupListPanel();
@@ -541,27 +543,58 @@ function geoLabel(group) {
 // shared ctx (current bookmarkEntries/resultsByUrl/duplicateGroups/
 // flatEntries) so every section reads the exact same live data
 // renderCounters() does, never a stale snapshot.
+// Stage 5B follow-up: each section now carries a `group` tag matching the
+// approved Stage 5A sub-nav (Overview/Domains/Geography/Categories) --
+// renderAnalytics() filters by the active group and shows only one at a
+// time. The sections themselves (compute/chart/labelFor) are completely
+// unchanged; this is purely a display-grouping addition, no analytics
+// engine changes.
 const ANALYTICS_SECTIONS = [
-  { type: 'domainExt', titleKey: 'analyticsDomainExt', chart: 'donut', compute: (ctx) => capGroups(domainExtensionDistribution(ctx.bookmarkEntries), 8) },
-  { type: 'registeredDomain', titleKey: 'analyticsRegisteredDomain', chart: 'bar', compute: (ctx) => capGroups(registeredDomainDistribution(ctx.bookmarkEntries), 12) },
-  { type: 'subdomain', titleKey: 'analyticsSubdomain', chart: 'donut', compute: (ctx) => capGroups(subdomainDistribution(ctx.bookmarkEntries), 8) },
-  { type: 'topDomains', titleKey: 'analyticsTopDomains', chart: 'bar', compute: (ctx) => topDomains(ctx.bookmarkEntries).slice(0, 10) },
-  { type: 'health', titleKey: 'analyticsHealth', chart: 'donut', compute: (ctx) => healthDistribution(ctx.bookmarkEntries, ctx.resultsByUrl) },
-  { type: 'duplicates', titleKey: 'analyticsDuplicates', chart: 'donut', compute: (ctx) => duplicateDistribution(ctx.bookmarkEntries, ctx.duplicateGroups) },
-  { type: 'folderSize', titleKey: 'analyticsFolderSize', chart: 'bar', compute: (ctx) => folderSizeDistribution(ctx.bookmarkEntries, ctx.flatEntries) },
-  { type: 'scheme', titleKey: 'analyticsScheme', chart: 'donut', compute: (ctx) => schemeDistribution(ctx.bookmarkEntries) },
+  { type: 'domainExt', group: 'domains', titleKey: 'analyticsDomainExt', chart: 'donut', compute: (ctx) => capGroups(domainExtensionDistribution(ctx.bookmarkEntries), 8) },
+  { type: 'registeredDomain', group: 'domains', titleKey: 'analyticsRegisteredDomain', chart: 'bar', compute: (ctx) => capGroups(registeredDomainDistribution(ctx.bookmarkEntries), 12) },
+  { type: 'subdomain', group: 'domains', titleKey: 'analyticsSubdomain', chart: 'donut', compute: (ctx) => capGroups(subdomainDistribution(ctx.bookmarkEntries), 8) },
+  { type: 'topDomains', group: 'domains', titleKey: 'analyticsTopDomains', chart: 'bar', compute: (ctx) => topDomains(ctx.bookmarkEntries).slice(0, 10) },
+  { type: 'health', group: 'overview', titleKey: 'analyticsHealth', chart: 'donut', compute: (ctx) => healthDistribution(ctx.bookmarkEntries, ctx.resultsByUrl) },
+  { type: 'duplicates', group: 'overview', titleKey: 'analyticsDuplicates', chart: 'donut', compute: (ctx) => duplicateDistribution(ctx.bookmarkEntries, ctx.duplicateGroups) },
+  { type: 'folderSize', group: 'overview', titleKey: 'analyticsFolderSize', chart: 'bar', compute: (ctx) => folderSizeDistribution(ctx.bookmarkEntries, ctx.flatEntries) },
+  { type: 'scheme', group: 'overview', titleKey: 'analyticsScheme', chart: 'donut', compute: (ctx) => schemeDistribution(ctx.bookmarkEntries) },
   {
-    type: 'geography', titleKey: 'analyticsGeography', chart: 'map', noteKey: 'analyticsGeographyNote',
+    type: 'geography', group: 'geography', titleKey: 'analyticsGeography', chart: 'map', noteKey: 'analyticsGeographyNote',
     compute: (ctx) => geographyDistribution(ctx.bookmarkEntries),
     listCompute: (groups) => capGroups(groups, 20),
     labelFor: (g, total) => i18n.t('geoRowLabel', { name: geoLabel(g), percent: total ? Math.round((g.count / total) * 100) : 0 }),
   },
   {
-    type: 'category', titleKey: 'analyticsCategory', chart: 'donut',
+    type: 'category', group: 'categories', titleKey: 'analyticsCategory', chart: 'donut',
     compute: (ctx) => capGroups(categoryDistribution(ctx.bookmarkEntries, ctx.categoryAssignmentsById), 10),
     labelFor: (g) => categoryLabel(g.key),
   },
 ];
+const ANALYTICS_SUBNAV_GROUPS = [
+  { key: 'overview', labelKey: 'analyticsSubnavOverview' },
+  { key: 'domains', labelKey: 'analyticsSubnavDomains' },
+  { key: 'geography', labelKey: 'analyticsSubnavGeography' },
+  { key: 'categories', labelKey: 'analyticsSubnavCategories' },
+];
+let analyticsSubnavActive = 'overview';
+
+function renderAnalyticsSubnav() {
+  const nav = el('analyticsSubnav');
+  if (!nav) return;
+  nav.textContent = '';
+  for (const g of ANALYTICS_SUBNAV_GROUPS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.classList.toggle('active', g.key === analyticsSubnavActive);
+    btn.textContent = i18n.t(g.labelKey);
+    btn.addEventListener('click', () => {
+      analyticsSubnavActive = g.key;
+      renderAnalyticsSubnav();
+      renderAnalytics();
+    });
+    nav.appendChild(btn);
+  }
+}
 
 function renderAnalytics() {
   const container = el('analyticsPanels');
@@ -574,7 +607,7 @@ function renderAnalytics() {
     return;
   }
   const ctx = { bookmarkEntries, resultsByUrl, duplicateGroups, flatEntries, categoryAssignmentsById };
-  for (const section of ANALYTICS_SECTIONS) {
+  for (const section of ANALYTICS_SECTIONS.filter((s) => s.group === analyticsSubnavActive)) {
     const groups = section.compute(ctx);
     const block = document.createElement('div');
     block.className = 'analytics-block';

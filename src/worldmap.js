@@ -185,7 +185,15 @@ export function renderWorldMap(container, { geoJsonUrl, groups, onSelect, noData
       path.setAttribute('d', geometryToPath(feature.geometry));
       path.setAttribute('class', 'worldmap-country' + (group ? ' worldmap-country-clickable' : ''));
       const fill = group ? colorForCount(group.count, max) : null;
-      if (fill) path.setAttribute('fill', fill);
+      // Inline style, not setAttribute('fill', ...): an SVG presentation
+      // attribute sits in the lowest-priority "presentation hints" origin,
+      // so a plain CSS class rule for .worldmap-country's own default fill
+      // (dashboard.css/style.css) was silently overriding every computed
+      // per-country color -- confirmed directly (computed fill equalled
+      // the CSS default even though the attribute held the right hsl()
+      // value). Inline style always wins over a class selector, fixing it
+      // with no CSS change needed.
+      if (fill) path.style.fill = fill;
       const label = `${feature.properties.NAME}${group ? `: ${group.count}` : ` (${noDataLabel})`}`;
       path.setAttribute('aria-label', label);
       const titleEl = document.createElementNS('http://www.w3.org/2000/svg', 'title');

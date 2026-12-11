@@ -219,36 +219,61 @@ visually afterward. 140/140 unit tests still pass. Left running and open
 in Brave (`http://127.0.0.1:<port>/`, printed by the dev build on launch)
 for the project owner's own interactive testing.
 
-**One material deviation from the approved Stage 5A design found, not
-fixed this session (out of scope — fixing it would be new feature work,
-not verification):** the design doc's "Accepted visual direction" calls
-for Analytics to have "Overview / Domains / Geography / Categories
-sub-tabs." Neither distribution has ever had this — both show all ~10
-analytics blocks in one continuous grid, with no sub-tab navigation. This
-predates Stage 5B (Stage 5B only added the geo-split wrapper inside that
-existing grid) but was never flagged as a deviation before. Analytics
-*is* correctly its own separate, full-width workspace (not nested under
-the bookmark list) — that half of the requirement is met in both
-distributions; only the sub-tab navigation itself is missing. Decision
-needed: build the sub-tabs as a real follow-up stage, or accept the
-single-grid layout as a deliberate simplification and correct the design
-doc instead.
+**Update (2026-12-11, same day, final pre-release corrections): the
+Analytics sub-tab deviation is now fixed, plus two more real findings.**
+
+1. **Analytics sub-navigation implemented, both distributions.** Overview
+   (health/duplicates/folder-size/HTTP-HTTPS), Domains (extension/
+   registered-domain/subdomain/most-bookmarked), Geography (unchanged map
+   + country list), Categories (website activity classification) — only
+   the selected group renders at a time, exactly the grouping specified
+   in the design doc. Pure display-grouping addition; every chart's own
+   `compute()`/render function is byte-for-byte unchanged. Live-verified
+   in both distributions (real imported data): correct 4/4/1/1 block
+   split per group, subnav buttons correctly re-highlight on click.
+2. **A real, previously-unnoticed bug found and fixed while verifying the
+   Geography sub-tab: country map shading never actually rendered.** Every
+   country showed the same flat default gray regardless of bookmark
+   count — confirmed by reading `getComputedStyle(path).fill` directly:
+   it equalled the CSS class default even though the path's own `fill`
+   *attribute* held the correct `hsl(...)` value. Root cause: an SVG
+   presentation attribute is author-cascade-outranked by any plain CSS
+   class rule, and `.worldmap-country` has had a flat `fill` in its CSS
+   since before Stage 5B (confirmed in the pre-5B `a3c7fbb` CSS too — this
+   is not a Stage 5B regression, it is longstanding, undiscovered until
+   this verification pass actually compared attribute vs. computed style).
+   Fixed in `src/worldmap.js` by setting the color via inline style
+   instead (which correctly wins). Also newly confirmed: a real synthetic
+   click directly on a rendered country shape (not the list row) correctly
+   enters that country's group, in both distributions — the previous
+   session's "map click not independently pixel-confirmed" gap is closed.
+3. **Clipboard copy (Copy URLs / Copy Titles+URLs) confirmed working via
+   real automated interaction**, closing another previously-manual-only
+   item: a genuine synthetic mouse click (`Input.dispatchMouseEvent`, not
+   a plain JS `.click()`) carries the user-activation
+   `navigator.clipboard.writeText()` requires. Confirmed via the app's own
+   success message in both distributions ("Copied N URL(s)..."). A
+   separate attempt to also *read back* the clipboard for extra rigor hit
+   an unrelated headless-only permission quirk (`Browser.grantPermissions`
+   clipboard-read did not take); this does not affect the verified
+   feature itself, only an optional extra check on top of it.
+4. **Full Public Suffix List coverage implemented** — see `CHANGELOG.md`
+   for detail. `tests/unit/domains.test.js` gained 4 new cases
+   demonstrating genuine new capability (wildcard rules, exception rules,
+   a ccTLD outside the old hand list) alongside the existing cases, all
+   of which kept passing unchanged (same documented default-rule fallback
+   behavior for a genuinely unrecognized suffix).
+
+144/144 unit tests pass (4 new). Both distributions rebuilt
+(`bookmarkutility-dev.exe`) and re-verified live after these fixes.
+Committed locally.
 
 **Outstanding work recorded for the next session (not started, do not
 assume any of this is done):**
-- **Decide on the Analytics sub-tab deviation** above.
 - Whether resized column/sidebar widths should persist across sessions,
   and whether a scan reaching 100% on its own should auto-collapse to the
   summary or pause briefly first, are both still open (Stage 5A design
   doc's own open items, not decided either way in Stage 5B).
-- **Complete Public Suffix List coverage** — `src/domains.js`'s
-  `MULTI_PART_SUFFIXES` remains a bounded ~80-entry hand-written subset,
-  not the full Public Suffix List (open acceptance item, unchanged from
-  the Stage 3/4 entries above).
-- **Manual clipboard verification** — Copy URLs/Copy Titles+URLs still
-  need one real, interactive-browser click each (headless automation
-  cannot grant the focused user-gesture context `navigator.clipboard
-  .writeText()` requires — see the Stage 3 entry above for detail).
 - **Real-world usability testing** — every verification so far has used
   small synthetic/seeded fixtures (a handful to a few dozen bookmarks);
   none of Stages 1-4 have been exercised yet against a real, large,

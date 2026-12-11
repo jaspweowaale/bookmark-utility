@@ -2,6 +2,42 @@
 
 ## 1.0.2 (in development — Stage 5B: visual redesign, both distributions)
 
+- **Analytics sub-navigation implemented, both distributions** — the
+  approved Stage 5A design's missing piece: Analytics now has Overview
+  (bookmark health, duplicates, folder sizes, HTTP vs HTTPS), Domains
+  (extension/registered-domain/subdomain distributions, most bookmarked
+  domains), Geography (the existing map + country list), and Categories
+  (website activity classification) sub-tabs, showing only the selected
+  group at a time. Pure display-grouping addition — every chart's own
+  `compute`/render function is unchanged, no analytics-engine changes.
+- **World-map country shading fixed, both distributions** — found while
+  verifying the Geography sub-tab: every country rendered the same flat
+  default gray regardless of its actual bookmark count. Root cause: the
+  per-country color was set via `setAttribute('fill', ...)` (an SVG
+  presentation attribute), which a plain CSS class rule for the map's
+  default fill silently outranks in the cascade — confirmed directly
+  (computed fill equalled the CSS default even though the attribute held
+  the correct computed color). Fixed by setting the color via inline
+  style instead, which does win. Also newly confirmed working via a real
+  synthetic click directly on a rendered country shape (not just read
+  from shared code): clicking a country on the map enters its bookmark
+  group exactly like clicking its list row does.
+- **Full Public Suffix List coverage** — replaced the hand-maintained
+  ~80-entry `MULTI_PART_SUFFIXES` set with the complete, official
+  publicsuffix.org data (10,241 plain rules + 326 wildcard + 8 exception
+  rules, both the ICANN and PRIVATE sections), bundled locally as
+  `src/data/public-suffix-list.js` (no runtime or build-time network
+  request — see `src/data/PUBLIC_SUFFIX_LIST_SOURCE.md` for source,
+  license (Mozilla Public License 2.0), and processing detail) and looked
+  up via the standard PSL algorithm in the new `src/publicsuffix.js`
+  (exception/wildcard/longest-match handling, not just a flat list).
+  `parseDomain()`'s public API shape is unchanged.
+- **Clipboard copy (Copy URLs / Copy Titles+URLs) now confirmed working
+  via real automated interaction** — previously thought to need manual
+  verification only; a genuine synthetic mouse click (not a plain
+  `.click()`) carries the user-activation `navigator.clipboard
+  .writeText()` requires, same mechanism already used elsewhere for
+  gesture-gated actions.
 - **Portable-only fixes found verifying Stage 5B against the real Go dev
   build**: the selection row's "Export Selected as HTML/JSON" buttons were
   nested inside `.icon-toolbar`, whose forced 26×26 icon sizing clipped/
