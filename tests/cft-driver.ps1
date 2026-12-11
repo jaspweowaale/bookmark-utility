@@ -74,10 +74,17 @@ function Start-CftSession {
     # different Chromium-based browser's exe here to reuse this same
     # disposable-profile/CDP driver against it -- e.g. real Edge, to check
     # compatibility without assuming it needs a separate manual-only flow.
-    [string]$BrowserPath = $script:CftPath
+    [string]$BrowserPath = $script:CftPath,
+    # Extra raw Chrome flags, e.g. @('--allow-file-access-from-files') --
+    # needed to load tests/harness.html over file:// at all, since Chrome
+    # treats each file:// resource as a distinct origin by default and
+    # blocks the ES module script's own sub-imports as cross-origin
+    # otherwise (confirmed: without this flag the module script never
+    # executes -- a script-element 'error' event, no console/window error).
+    [string[]]$ExtraArgs = @()
   )
   New-Item -ItemType Directory -Force -Path $ProfileDir | Out-Null
-  $args = @('--disable-gpu','--no-first-run','--no-sandbox',"--user-data-dir=$ProfileDir","--remote-debugging-port=$Port")
+  $args = @('--disable-gpu','--no-first-run','--no-sandbox',"--user-data-dir=$ProfileDir","--remote-debugging-port=$Port") + $ExtraArgs
   if ($Headless) { $args = @('--headless=new') + $args }
   if ($ExtensionPath) { $args += "--load-extension=$ExtensionPath" }
   $args += 'about:blank'
@@ -289,6 +296,18 @@ function Set-CdpFileInput {
   } finally {
     try { $ws.Dispose() } catch {}
   }
+}
+
+# Captures a PNG screenshot of the current page via CDP Page.captureScreenshot
+# and writes it to -OutPath. Returns the resolved path, or $null on failure.
+function Capture-CdpScreenshot {
+  param([Parameter(Mandatory=$true)]$Session, [Parameter(Mandatory=$true)][string]$OutPath)
+  $target = Get-CdpPageTarget -Session $Session
+  if (-not $target) { return $null }
+  $r = Invoke-CdpRaw -WsUrl $target.webSocketDebuggerUrl -Method 'Page.captureScreenshot' -Params @{ format = 'png' }
+  if (-not $r -or -not $r.result.data) { return $null }
+  [System.IO.File]::WriteAllBytes($OutPath, [Convert]::FromBase64String($r.result.data))
+  return $OutPath
 }
 
 function Get-ExtensionId {

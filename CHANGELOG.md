@@ -1,6 +1,50 @@
 # Changelog
 
-## 1.0.2 (in development — Stage 4: geographical and website activity analytics)
+## 1.0.2 (in development — Stage 5B: visual redesign, both distributions)
+
+- **Reskinned both distributions to the approved Stage 5A visual design**
+  (see `design Ideas/STAGE5A_DESIGN_REQUIREMENTS.md`), with no functional
+  capability removed:
+  - Compact header (brand, pill-shaped Simple/Advanced toggle, Import/Export
+    moved to a header dropdown, explicit light/dark theme toggle independent
+    of Simple/Advanced mode — previously theme only followed the OS, now an
+    explicit choice persists and overrides it), icon-based primary
+    navigation, icon toolbars with tooltips replacing rows of text buttons.
+  - Status filtering replaced: the old advanced-only multi-select dropdown
+    and the simple-mode "dead links only" checkbox are gone, replaced by one
+    5-way filter-pill row that works in both modes (Working / Confirmed Dead
+    / Redirected / Other / Untested in Advanced Mode; the existing
+    `src/simplelabels.js` wording in Simple Mode), with the full 8-way raw
+    breakdown behind an Advanced-only "More technical filters" disclosure.
+    Confirmed Dead is always rendered red, selected or not.
+  - The frog scan-status bar now has three states: a full extended
+    progress bar while actually scanning, a compact one-line dismissible
+    summary once stopped/completed, and fully hidden (zero reserved space)
+    before any scan or after dismissal — see `src/scanbar.js`. Removed the
+    separate toolbar progress text that duplicated the bar's own
+    tested-count during a scan (extension: `#progress` removed entirely,
+    its one remaining non-scan use — a deferred-language-change notice —
+    moved to a dedicated small header notice; portable: the two
+    scan-duplicate calls removed, `#progress`'s many other one-off status
+    messages are unchanged).
+  - Sorting extended to more "meaningful data columns" — HTTP, Time (ms),
+    Tested (extension only — portable has no Tested column), and Category
+    are now sortable with the same small ▲/▼ arrows, alongside the
+    existing Title/Folder/URL/Status/Manual check. Method and Dup? stay
+    unsortable (low-cardinality flags).
+  - New adjustable folder sidebar (drag handle, both modes) and adjustable
+    column widths (drag handle, Advanced Mode only, `table-layout: fixed`
+    scoped to that mode) — pure presentation, no persistence across loads.
+  - Geography analytics block restyled to the Matomo-style split (map
+    ~65% width, country list alongside it rather than stacked below);
+    `renderWorldMap()`/`renderBarChart()` themselves are unchanged.
+  - All color/spacing/typography is CSS-variable-based now (light + an
+    explicit dark theme), replacing the old `@media (prefers-color-scheme)`-
+    only approach; status badges are colored pills instead of plain text.
+- Not yet decided (explicitly deferred, see design doc's open items):
+  whether resized column/sidebar widths should persist across sessions,
+  and whether a scan reaching 100% on its own should auto-collapse to the
+  summary or pause briefly first.
 
 - **Added a "Geographical distribution (by domain)" analytics block, both
   distributions.** Groups bookmarks by the country associated with their

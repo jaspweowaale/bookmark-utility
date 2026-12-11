@@ -157,10 +157,51 @@ geography-list pass, 7 from this map-specific pass: map overview, a
 zoomed-in state, the list-fallback click-to-group, and dark mode, both
 distributions). Committed locally.
 
+**Update (2026-12-11, Stage 5A then 5B): interface polish, both
+distributions.** Stage 5A was a pure visual-design exploration (standalone
+prototype, `design Ideas/stage5a-prototype.html`, no production file
+touched) that went through four correction rounds before being approved;
+full itemized requirements in `design Ideas/STAGE5A_DESIGN_REQUIREMENTS.md`.
+Stage 5B then applied that approved design to both real distributions —
+see `CHANGELOG.md`'s Stage 5B entry for the itemized list (header/nav
+restyle, status filters replaced with 5-way pill row both modes, 3-state
+scan bar, sortable-column extension, adjustable sidebar/columns, Matomo-
+style geography split, explicit light/dark theme toggle). 140/140 unit
+tests (7 new — `tests/unit/scanbar.test.js`, verifying the 3-state machine
+directly: running/summary/hidden, dismiss, re-scan-clears-dismissal, Stop
+wiring). Live-CDP-verified in the extension with 8 seeded real bookmarks:
+mode toggle, theme toggle (both explicit and the `prefers-color-scheme`
+default path), 5-way and 8-way status filter pills, new HTTP-column sort,
+sidebar drag-resize (a real synthetic mouse drag, not just a code read),
+move-folder dropdown menu open/outside-click-close, Duplicates/Analytics/
+Backups tabs, zero console errors. One gap disclosed, not hidden: a real
+"Scan all" click could not be exercised headlessly — `chrome.permissions
+.request()` for the optional http(s) host permission is gesture-gated
+*and* shows a native Chrome permission bubble outside the page (not a
+`Page.javascriptDialog`), which a headless CDP session has no way to
+interact with; confirmed directly (button not disabled, click registers,
+the awaited `request()` promise simply never resolves) — pre-existing in
+unmodified `dashboard.js`, unrelated to this stage. The portable
+distribution's actual `.exe` could **not** be rebuilt or functionally
+tested this session: no Go toolchain was reachable (checked both this
+desktop and `ssh hermes`/Bob's Mac — neither has one). The portable
+`index.html`/`style.css`/`app.js` source changes were still verified for
+correctness via a throwaway local static file server mirroring `main.go`'s
+own routes (Node, already available) — CSS loads and renders correctly,
+mode/theme toggles work, zero unexpected console errors beyond the
+expected `/api/*` 404s from the absent backend. **Rebuilding
+`bookmarkutility.exe`/`bookmarkutility-dev.exe` and exercising the
+portable UI's actual scan/import/table flow end-to-end is an outstanding
+item for a session with Go available.** Committed locally only.
+
 **Outstanding work recorded for the next session (not started, do not
 assume any of this is done):**
-- **Stage 5 — interface polish.** Not yet specified/scoped; awaiting a
-  Stage 5 prompt, same pattern as Stages 1-4.
+- **Rebuild and functionally test the portable `.exe`** — see the Stage 5B
+  update above; needs a machine/session with the Go toolchain reachable.
+- Whether resized column/sidebar widths should persist across sessions,
+  and whether a scan reaching 100% on its own should auto-collapse to the
+  summary or pause briefly first, are both still open (Stage 5A design
+  doc's own open items, not decided either way in Stage 5B).
 - **Complete Public Suffix List coverage** — `src/domains.js`'s
   `MULTI_PART_SUFFIXES` remains a bounded ~80-entry hand-written subset,
   not the full Public Suffix List (open acceptance item, unchanged from

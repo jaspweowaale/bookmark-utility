@@ -33,6 +33,31 @@ const STATUS_KEYS = {
 };
 const statusLabel = (classification) => i18n.t(STATUS_KEYS[classification] || 'untested');
 
+// Stage 5B: the main workspace's 5-way status-filter pill row. Same 8 raw
+// classifications partitioned two different ways depending on mode -- the
+// Advanced grouping (Working/Confirmed Dead/Redirected/Other/Untested) vs.
+// Simple mode reusing src/simplelabels.js's own five buckets
+// (Working/Redirected/Not checked/Dead link-confirmed/Could not verify) --
+// never a crude Working/Broken binary. The underlying raw classes feeding
+// statusFilterSet are identical in spirit (every raw class belongs to
+// exactly one bucket per mode); only the label text and exact grouping of
+// the "other/could-not-verify/not-checked" tail differs, matching what
+// simpleStatus() already shows per-row in Simple mode.
+const ADVANCED_FILTER_BUCKETS = [
+  { key: 'working', classes: ['working'], labelKey: 'working' },
+  { key: 'dead', classes: ['not-found', 'gone'], labelKey: 'confirmedDead', dead: true },
+  { key: 'redirected', classes: ['redirected'], labelKey: 'redirected' },
+  { key: 'other', classes: ['other-error', 'connection-failed', 'skipped'], labelKey: 'statusOther', titleKey: 'statusOtherTitle' },
+  { key: 'untested', classes: ['untested'], labelKey: 'untested' },
+];
+const SIMPLE_FILTER_BUCKETS = [
+  { key: 'working', classes: ['working'], labelKey: 'working' },
+  { key: 'redirected', classes: ['redirected'], labelKey: 'redirected' },
+  { key: 'notChecked', classes: ['skipped', 'untested'], labelKey: 'notChecked' },
+  { key: 'dead', classes: ['not-found', 'gone'], labelKey: 'deadConfirmed', dead: true },
+  { key: 'couldNotVerify', classes: ['other-error', 'connection-failed'], labelKey: 'couldNotVerify' },
+];
+
 const MANUAL_KEYS = { unverified: 'manualUnverified', ok: 'manualOk', broken: 'manualBroken' };
 const manualLabel = (state) => i18n.t(MANUAL_KEYS[state] || 'manualUnverified');
 
@@ -54,7 +79,6 @@ let stopRequested = false;
 let autoRemoveEnabled = false;
 let reviewWorkspaceItems = [];
 let uiMode = 'simple'; // 'simple' | 'advanced' — never persisted; every load/switch-to-Simple resets this
-let simpleDeadOnlyFilter = false;
 let folderNodes = [];
 let collapsedFolderKeys = new Set(); // collapsed by default -- reseeded to "all" on every fresh tree build
 let editingEntryId = null; // id of the single row currently in edit mode, or null
@@ -152,16 +176,18 @@ function maybeApplyPendingLanguage() {
 async function applyLanguage(value) {
   if (isBusy()) {
     pendingLanguage = value;
-    el('progress').textContent = i18n.t('languageChangeDeferred');
+    el('languageNotice').hidden = false;
+    el('languageNotice').textContent = i18n.t('languageChangeDeferred');
     return;
   }
   i18n.setLanguage(value);
   el('languageSelect').value = value;
   document.documentElement.lang = i18n.language;
+  el('languageNotice').hidden = true;
   await storage.setSetting('language', value);
   applyStaticI18n();
   applyMode();
-  renderStatusFilterOptions();
+  renderStatusFilterPills();
   renderCounters();
   renderAnalytics();
   renderGroupHeader();
@@ -192,6 +218,17 @@ async function init() {
   document.documentElement.lang = i18n.language;
   applyStaticI18n();
 
+  // Theme: 'system' (default, never explicitly set) continues following
+  // prefers-color-scheme entirely via CSS, same as before this stage. An
+  // explicit 'light'/'dark' choice from the toggle button overrides it.
+  const themePref = await storage.getSetting('theme', 'system');
+  if (themePref === 'light' || themePref === 'dark') {
+    document.documentElement.dataset.theme = themePref;
+  }
+  const systemIsDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const effectiveDark = themePref === 'dark' || (themePref === 'system' && systemIsDark);
+  el('themeIcon').setAttribute('href', effectiveDark ? '#i-moon' : '#i-sun');
+
   const tree = await bk.getFullTree();
   flatEntries = bk.flatten(tree);
   bookmarkEntries = flatEntries.filter((e) => !e.isFolder && e.url);
@@ -216,7 +253,7 @@ async function init() {
   applyMode();
   renderFolderTree();
   updateFolderActionButtons();
-  renderStatusFilterOptions();
+  renderStatusFilterPills();
   renderCounters();
   renderAnalytics();
   renderGroupHeader();
@@ -233,6 +270,8 @@ async function init() {
     onStopClick: () => { stopRequested = true; },
   });
   wireEvents();
+  setupSidebarResize(el('sidebarResizer'), el('folderCol'));
+  setupColumnResize();
 }
 
 /* ---------------- Mode (Simple/Advanced) ---------------- */
@@ -243,8 +282,10 @@ function activateTab(tabName) {
 }
 
 function applyMode() {
-  document.body.dataset.mode = uiMode;
-  el('modeToggle').textContent = uiMode === 'simple' ? i18n.t('advanced') : i18n.t('simple');
+  document.documentElement.dataset.mode = uiMode;
+  document.querySelectorAll('#modeToggle button[data-mode]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mode === uiMode);
+  });
   // Advanced-only tabs (Duplicates, Import/Export, Backups & Settings) are
   // hidden by CSS in Simple mode, but if one was already active when the
   // user switches, force back to Results so nothing hidden stays "active".
@@ -565,15 +606,22 @@ function renderAnalytics() {
     const labelFor = section.labelFor ? (g) => section.labelFor(g, totalEntries.length) : analyticsGroupLabel;
 
     if (section.chart === 'map') {
+      // Matomo-style split: map ~65% of the width, country list alongside
+      // it (not stacked below) -- geo-split is purely a layout wrapper
+      // around the same two containers/calls as before; renderWorldMap()/
+      // renderBarChart() themselves are untouched.
+      const split = document.createElement('div');
+      split.className = 'geo-split';
+
       // The map covers the common, easy-to-click-on-a-shape countries; the
-      // list below it (same labelFor/percent, same click handler) is the
+      // list beside it (same labelFor/percent, same click handler) is the
       // explicit fallback for small countries/territories a world map at
       // this size can't realistically be clicked on -- same data, two
       // complementary entry points into the same group.
       const mapContainer = document.createElement('div');
       mapContainer.className = 'worldmap-container';
       renderWorldMap(mapContainer, { geoJsonUrl: '../src/data/ne_50m_admin0_countries.geojson', groups, onSelect, noDataLabel: i18n.t('analyticsNoData') });
-      block.appendChild(mapContainer);
+      split.appendChild(mapContainer);
 
       const listContainer = document.createElement('div');
       listContainer.className = 'analytics-chart';
@@ -584,7 +632,8 @@ function renderAnalytics() {
         empty.textContent = i18n.t('analyticsNoData');
         listContainer.appendChild(empty);
       }
-      block.appendChild(listContainer);
+      split.appendChild(listContainer);
+      block.appendChild(split);
     } else {
       const chartContainer = document.createElement('div');
       chartContainer.className = 'analytics-chart';
@@ -785,7 +834,7 @@ function renderGroupListPanel() {
 // tree -- called everywhere the folder tree itself is rebuilt/renamed, same
 // call sites as renderFolderTree(). Preserves the previous selection when
 // it still exists (e.g. after a rename, which changes a title but not an
-// id), same pattern renderStatusFilterOptions() already uses.
+// id), same pattern renderStatusFilterPills() already uses.
 function renderMoveFolderOptions() {
   const select = el('moveFolderSelect');
   if (!select) return;
@@ -872,17 +921,66 @@ function updateSelectedCount() {
   if (el2) el2.textContent = i18n.t('selected', { n: i18n.number(selectedIds.size) });
 }
 
-function renderStatusFilterOptions() {
-  const select = el('statusFilter');
-  const previouslySelected = new Set([...select.selectedOptions].map((o) => o.value));
-  select.textContent = '';
-  select.size = Object.keys(STATUS_KEYS).length;
-  for (const key of Object.keys(STATUS_KEYS)) {
-    const opt = document.createElement('option');
-    opt.value = key;
-    opt.textContent = statusLabel(key);
-    opt.selected = previouslySelected.has(key);
-    select.appendChild(opt);
+// Replaces the old advanced-only <select multiple> + simple-mode "dead
+// only" checkbox with one pill row that works the same way in both modes
+// (see ADVANCED_FILTER_BUCKETS/SIMPLE_FILTER_BUCKETS above). Counts are
+// computed from the full bookmark set, same denominator as renderCounters()
+// above, so nothing on screen can contradict anything else.
+function renderStatusFilterPills() {
+  const summaryRow = el('filterRowSummary');
+  const detailRow = el('filterRowDetail');
+  if (!summaryRow || !detailRow) return;
+  summaryRow.textContent = '';
+  detailRow.textContent = '';
+
+  const buckets = uiMode === 'simple' ? SIMPLE_FILTER_BUCKETS : ADVANCED_FILTER_BUCKETS;
+  const rawCount = (cls) => bookmarkEntries.filter((e) => effectiveStatus(e.url) === cls).length;
+  const bucketCount = (bucket) => bucket.classes.reduce((sum, c) => sum + rawCount(c), 0);
+  const bucketIsActive = (bucket) => bucket.classes.length > 0
+    && bucket.classes.every((c) => statusFilterSet.has(c))
+    && statusFilterSet.size === bucket.classes.length;
+
+  for (const bucket of buckets) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'filter-pill' + (bucket.dead ? ' pill-dead' : '');
+    btn.classList.toggle('active', bucketIsActive(bucket));
+    if (bucket.titleKey) btn.title = i18n.t(bucket.titleKey);
+    const label = document.createElement('span');
+    label.textContent = i18n.t(bucket.labelKey) + ' ';
+    const n = document.createElement('span');
+    n.className = 'n';
+    n.textContent = String(i18n.number(bucketCount(bucket)));
+    btn.append(label, n);
+    btn.addEventListener('click', () => {
+      statusFilterSet = bucketIsActive(bucket) ? new Set() : new Set(bucket.classes);
+      renderStatusFilterPills();
+      renderResultsTable();
+    });
+    summaryRow.appendChild(btn);
+  }
+
+  // 8-way raw detail -- advanced-only, collapsed by default (see
+  // filterExpandBtn wiring in wireEvents()).
+  for (const cls of Object.keys(STATUS_KEYS)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'filter-pill';
+    btn.classList.toggle('active', statusFilterSet.has(cls));
+    const label = document.createElement('span');
+    label.textContent = statusLabel(cls) + ' ';
+    const n = document.createElement('span');
+    n.className = 'n';
+    n.textContent = String(i18n.number(rawCount(cls)));
+    btn.append(label, n);
+    btn.addEventListener('click', () => {
+      const next = new Set(statusFilterSet);
+      if (next.has(cls)) next.delete(cls); else next.add(cls);
+      statusFilterSet = next;
+      renderStatusFilterPills();
+      renderResultsTable();
+    });
+    detailRow.appendChild(btn);
   }
 }
 
@@ -905,8 +1003,11 @@ function displayManualText(manual) {
   return manualLabel(manual ? manual.state : 'unverified');
 }
 
-// Text shown in each sortable column, keyed the same way as sortColumn, so
-// the single comparator below can order by whichever header was clicked.
+// Text/number shown in each sortable column, keyed the same way as
+// sortColumn, so the single comparator below can order by whichever header
+// was clicked. http/time/tested return numbers (missing data sorts first,
+// via -1) so a numeric comparator in renderResultsTable can order them
+// correctly instead of comparing "100" < "99" as strings.
 function sortKeyFor(column, row) {
   switch (column) {
     case 'title': return row.entry.title;
@@ -914,9 +1015,19 @@ function sortKeyFor(column, row) {
     case 'url': return row.entry.url;
     case 'status': return displayStatusText(row.result);
     case 'manual': return displayManualText(row.manual);
+    case 'category': return categoryLabel(effectiveCategory(row.entry, categoryAssignmentsById));
+    case 'http': return row.result && row.result.httpStatus != null ? row.result.httpStatus : -1;
+    case 'time': return row.result && row.result.responseTimeMs != null ? row.result.responseTimeMs : -1;
+    case 'tested': return row.result ? row.result.timestamp : -1;
     default: return '';
   }
 }
+const NUMERIC_SORT_COLUMNS = new Set(['http', 'time', 'tested']);
+// Title/Folder/URL/Status/Manual check were always sortable; http/time/
+// tested/category are new "meaningful data column" sort targets added this
+// stage (method/dup? stay unsortable -- low-cardinality flags, not useful
+// to order by).
+const SORTABLE_COLUMNS = ['title', 'folder', 'url', 'status', 'http', 'time', 'tested', 'manual', 'category'];
 
 function getRows() {
   return bookmarkEntries.map((entry) => ({
@@ -931,14 +1042,9 @@ function getFilteredRows() {
   const q = searchText.trim().toLowerCase();
   return getRows().filter((row) => {
     if (!matchesActiveGroup(row.entry)) return false;
-    if (uiMode === 'simple') {
-      // Simple mode's "dead only" filter reuses isConfirmedBroken directly
-      // rather than matching against raw classification strings, so it can
-      // never drift from the one definition of "confirmed dead".
-      if (simpleDeadOnlyFilter && !linktest.isConfirmedBroken(row.result)) return false;
-    } else if (statusFilterSet.size > 0 && !statusFilterSet.has(effectiveStatus(row.entry.url))) {
-      return false;
-    }
+    // One status-filter mechanism in both modes now -- see
+    // renderStatusFilterPills()/ADVANCED_FILTER_BUCKETS/SIMPLE_FILTER_BUCKETS.
+    if (statusFilterSet.size > 0 && !statusFilterSet.has(effectiveStatus(row.entry.url))) return false;
     if (q && !(row.entry.title.toLowerCase().includes(q) || row.entry.url.toLowerCase().includes(q))) return false;
     return true;
   });
@@ -976,8 +1082,11 @@ function renderResultsTable() {
   const rows = getFilteredRows();
   if (sortColumn) {
     const collator = i18n.collator();
+    const numeric = NUMERIC_SORT_COLUMNS.has(sortColumn);
     rows.sort((a, b) => {
-      const cmp = collator.compare(sortKeyFor(sortColumn, a), sortKeyFor(sortColumn, b));
+      const ka = sortKeyFor(sortColumn, a);
+      const kb = sortKeyFor(sortColumn, b);
+      const cmp = numeric ? ka - kb : collator.compare(ka, kb);
       return sortDirection === 'asc' ? cmp : -cmp;
     });
   }
@@ -990,7 +1099,7 @@ function renderSortArrows() {
   // Arrows themselves are static markup (always both present); only the
   // header's aria-sort attribute changes, and CSS does the highlighting
   // off that -- this is also the accessible sort-state signal for AT.
-  for (const col of ['title', 'folder', 'url', 'status', 'manual']) {
+  for (const col of SORTABLE_COLUMNS) {
     const ariaSort = sortColumn === col ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none';
     el(`${col}Header`).setAttribute('aria-sort', ariaSort);
   }
@@ -1238,10 +1347,6 @@ function ensureHostPermission() {
   });
 }
 
-function updateProgress(done, total) {
-  el('progress').textContent = total > 0 ? i18n.t('progress', { done: i18n.number(done), total: i18n.number(total) }) : '';
-}
-
 // Disables every bulk scan-starting control while a scan is active, so a
 // second click can't even reach the testRunActive guard in testEntries() --
 // previously the guard caught it (no double-run ever actually happened) but
@@ -1292,9 +1397,7 @@ async function testEntries(entries, { forceRetest = false } = {}) {
   stopRequested = false;
   el('liveNotice').hidden = false;
   setScanButtonsDisabled(true);
-  let done = 0;
   const total = toTest.length;
-  updateProgress(done, total);
 
   scanProgress = createScanProgress(total);
   scanActivityUrl = null;
@@ -1318,8 +1421,6 @@ async function testEntries(entries, { forceRetest = false } = {}) {
           resultsByUrl[entry.url] = result;
           storage.results.put(result);
           recordScanResult(scanProgress, result);
-          done++;
-          updateProgress(done, total);
           updateRowDisplay(entry.url);
           maybeAutoRemove(entry.url, result);
           updateScanBar({ progress: scanProgress, status: 'scanning', activityUrl: scanActivityUrl });
@@ -1339,9 +1440,6 @@ async function testEntries(entries, { forceRetest = false } = {}) {
     scanTickInterval = null;
     updateScanBar({ progress: scanProgress, status: wasStopped ? 'stopped' : 'completed', activityUrl: null });
     scanActivityUrl = null;
-    if (wasStopped) {
-      el('progress').textContent = i18n.t('stopped', { done: i18n.number(done), total: i18n.number(total) });
-    }
     maybeApplyPendingLanguage();
   }
 }
@@ -1713,11 +1811,18 @@ async function loadBackupsList() {
   }
   for (const backup of all.slice().reverse()) {
     const div = document.createElement('div');
-    const text = document.createElement('span');
-    text.textContent = `${i18n.date(new Date(backup.createdAt))} — ${backup.reason} — ${backup.items.length} `;
-    div.appendChild(text);
+    div.className = 'backup-row';
+    const when = document.createElement('span');
+    when.className = 'when';
+    when.textContent = i18n.date(new Date(backup.createdAt));
+    const what = document.createElement('span');
+    what.className = 'what';
+    what.textContent = `${backup.reason} — ${backup.items.length}`;
+    div.append(when, what);
     const btn = document.createElement('button');
-    btn.textContent = i18n.t('recover');
+    btn.className = 'btn restore';
+    btn.innerHTML = '<svg class="icon"><use href="#i-restore"/></svg> ';
+    btn.append(i18n.t('recover'));
     btn.addEventListener('click', () => recoverBackup(backup));
     div.appendChild(btn);
     container.appendChild(div);
@@ -1782,18 +1887,21 @@ function wireEvents() {
     applyLanguage(e.target.value);
   });
 
-  el('modeToggle').addEventListener('click', () => {
+  el('modeToggle').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-mode]');
+    if (!btn || btn.dataset.mode === uiMode) return;
     // Flip the in-memory mode synchronously — no `await` anywhere in this
     // handler — so any scan callback that fires in between sees the new
     // mode immediately. Mode is intentionally never persisted: every fresh
     // load starts in Simple regardless of what was last selected here.
-    uiMode = uiMode === 'simple' ? 'advanced' : 'simple';
+    // The two modes partition the 8 raw classifications differently (see
+    // ADVANCED_FILTER_BUCKETS/SIMPLE_FILTER_BUCKETS), so an active filter
+    // selection is cleared on every mode switch rather than left as a
+    // partial, unlabeled match against the new mode's buckets.
+    uiMode = btn.dataset.mode;
+    statusFilterSet = new Set();
     applyMode();
-    renderResultsTable();
-  });
-
-  el('simpleDeadOnlyFilter').addEventListener('change', (e) => {
-    simpleDeadOnlyFilter = e.target.checked;
+    renderStatusFilterPills();
     renderResultsTable();
   });
 
@@ -1802,15 +1910,10 @@ function wireEvents() {
     renderResultsTable();
   });
 
-  el('statusFilter').addEventListener('change', (e) => {
-    statusFilterSet = new Set([...e.target.selectedOptions].map((o) => o.value));
-    renderResultsTable();
-  });
-
   // First click on a header sorts A-Z; clicking the same header again
   // flips to Z-A, and keeps toggling on every click after that. Clicking a
   // different header switches to sorting by it, starting at A-Z.
-  for (const col of ['title', 'folder', 'url', 'status', 'manual']) {
+  for (const col of SORTABLE_COLUMNS) {
     el(`${col}Header`).addEventListener('click', () => {
       sortDirection = sortColumn === col && sortDirection === 'asc' ? 'desc' : 'asc';
       sortColumn = col;
@@ -1818,6 +1921,64 @@ function wireEvents() {
       renderResultsTable();
     });
   }
+
+  el('themeToggle').addEventListener('click', async () => {
+    const current = document.documentElement.dataset.theme
+      || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    const next = current === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    el('themeIcon').setAttribute('href', next === 'dark' ? '#i-moon' : '#i-sun');
+    await storage.setSetting('theme', next);
+  });
+
+  el('filterExpandBtn').addEventListener('click', (e) => {
+    const detailRow = el('filterRowDetail');
+    const expanded = detailRow.hidden;
+    detailRow.hidden = !expanded;
+    const btn = e.currentTarget;
+    btn.setAttribute('aria-expanded', String(expanded));
+    btn.querySelector('span').textContent = i18n.t(expanded ? 'fewerTechnicalFilters' : 'moreTechnicalFilters');
+  });
+
+  el('btnOpenImportView').addEventListener('click', () => {
+    el('ieMenu').hidden = true;
+    activateTab('importexport');
+  });
+
+  // Header/toolbar dropdown menus: a trigger button toggles its own menu
+  // open; any click anywhere else (including on a menu action button,
+  // which still runs its own handler first) closes every menu.
+  function wireMenuToggle(btnId, menuId) {
+    const btn = el(btnId);
+    const menu = el(menuId);
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const wasHidden = menu.hidden;
+      document.querySelectorAll('.menu').forEach((m) => { m.hidden = true; });
+      menu.hidden = !wasHidden;
+    });
+  }
+  wireMenuToggle('ieBtn', 'ieMenu');
+  wireMenuToggle('scanMoreBtn', 'scanMoreMenu');
+  wireMenuToggle('moveFolderBtn', 'moveFolderMenu');
+  document.addEventListener('click', () => {
+    document.querySelectorAll('.menu').forEach((m) => { m.hidden = true; });
+  });
+
+  // Contextual "i" help popovers -- replaces several permanent explanatory
+  // paragraphs with the same text shown on demand instead.
+  document.querySelectorAll('.info-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const pop = el(`pop-${btn.dataset.info}`);
+      const open = !pop.hidden;
+      document.querySelectorAll('.info-pop').forEach((p) => { p.hidden = true; });
+      pop.hidden = open;
+    });
+  });
+  document.addEventListener('click', () => {
+    document.querySelectorAll('.info-pop').forEach((p) => { p.hidden = true; });
+  });
 
   el('btnExpandAllFolders').addEventListener('click', () => {
     collapsedFolderKeys.clear();
@@ -1930,6 +2091,62 @@ function wireEvents() {
 
   window.addEventListener('beforeunload', () => {
     stopRequested = true;
+  });
+}
+
+/* ---------------- Stage 5B: adjustable sidebar / column widths ----------
+   Pure presentation, no persistence (not decided either way at design
+   time -- see STAGE5A_DESIGN_REQUIREMENTS.md's open items) -- widths reset
+   to CSS defaults on every fresh load. */
+
+// Adjustable folder sidebar -- both modes, since resizing navigation isn't
+// "technical" the way per-column widths are.
+function setupSidebarResize(resizer, col) {
+  let dragging = false;
+  let startX = 0;
+  let startW = 0;
+  resizer.addEventListener('mousedown', (e) => {
+    dragging = true;
+    startX = e.clientX;
+    startW = col.getBoundingClientRect().width;
+    resizer.classList.add('dragging');
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    col.style.width = `${Math.max(140, Math.min(420, startW + (e.clientX - startX)))}px`;
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    resizer.classList.remove('dragging');
+  });
+}
+
+// Adjustable column widths -- Advanced Mode only; the handles themselves
+// are .advanced-only in the markup, so this never engages in Simple Mode.
+function setupColumnResize() {
+  let active = null;
+  let startX = 0;
+  let startW = 0;
+  document.querySelectorAll('.col-resize-handle').forEach((handle) => {
+    handle.addEventListener('click', (e) => e.stopPropagation()); // never trigger the header's own sort click
+    handle.addEventListener('mousedown', (e) => {
+      active = handle.closest('th');
+      startX = e.clientX;
+      startW = active.getBoundingClientRect().width;
+      handle.classList.add('dragging');
+      e.preventDefault();
+      e.stopPropagation();
+    });
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!active) return;
+    active.style.width = `${Math.max(40, startW + (e.clientX - startX))}px`;
+  });
+  window.addEventListener('mouseup', () => {
+    document.querySelectorAll('.col-resize-handle.dragging').forEach((h) => h.classList.remove('dragging'));
+    active = null;
   });
 }
 

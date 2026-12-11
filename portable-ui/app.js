@@ -188,18 +188,30 @@ function applyStaticI18n() {
   for (const node of document.querySelectorAll('[data-i18n-title]')) node.title = i18n.t(node.dataset.i18nTitle);
 }
 
-// Text shown in each sortable column, keyed the same way as sortColumn, so
-// the single comparator below can order by whichever header was clicked.
+// Text/number shown in each sortable column, keyed the same way as
+// sortColumn, so the single comparator below can order by whichever header
+// was clicked. http/time return numbers (missing data sorts first, via -1)
+// so the numeric comparator in renderResultsTable orders them correctly
+// instead of comparing "100" < "99" as strings.
 function sortKeyFor(column, entry) {
+  const result = resultsByUrl[entry.url] || null;
   switch (column) {
     case 'title': return entry.title;
     case 'folder': return entry.path && entry.path.length ? entry.path.join(' / ') : i18n.t('root');
     case 'url': return entry.url;
-    case 'status': return displayStatusText(resultsByUrl[entry.url] || null);
+    case 'status': return displayStatusText(result);
     case 'manual': return displayManualText(manualVerificationByUrl[entry.url] || null);
+    case 'category': return categoryLabel(effectiveCategory(entry, categoryAssignmentsById));
+    case 'http': return result && result.httpStatus != null ? result.httpStatus : -1;
+    case 'time': return result && result.responseTimeMs != null ? result.responseTimeMs : -1;
     default: return '';
   }
 }
+const NUMERIC_SORT_COLUMNS = new Set(['http', 'time']);
+// Title/Folder/URL/Status/Manual were always sortable; http/time/category
+// are new "meaningful data column" sort targets added this stage (method/
+// dup? stay unsortable -- low-cardinality flags, not useful to order by).
+const SORTABLE_COLUMNS = ['title', 'folder', 'url', 'status', 'http', 'time', 'manual', 'category'];
 
 function displayStatusText(result) {
   if (uiMode === 'simple') return simpleStatus(result).label;
@@ -776,16 +788,29 @@ function renderCollectionStatus() {
 
 function applyMode() {
   document.body.dataset.mode = uiMode;
-  el('modeToggle').textContent = uiMode === 'simple' ? i18n.t('advanced') : i18n.t('simple');
+  document.querySelectorAll('#modeToggle button[data-mode]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mode === uiMode);
+  });
   renderResultsTable();
   renderDuplicates();
   renderCollectionStatus();
   renderActionBar();
 }
 
-el('modeToggle').addEventListener('click', () => {
-  uiMode = uiMode === 'simple' ? 'advanced' : 'simple';
+el('modeToggle').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-mode]');
+  if (!btn || btn.dataset.mode === uiMode) return;
+  uiMode = btn.dataset.mode;
   applyMode();
+});
+
+el('themeToggle').addEventListener('click', async () => {
+  const current = document.documentElement.dataset.theme
+    || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const next = current === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  el('themeIcon').setAttribute('href', next === 'dark' ? '#i-moon' : '#i-sun');
+  await storage.setSetting('theme', next);
 });
 
 el('languageSelect').addEventListener('change', (e) => {
@@ -1037,8 +1062,11 @@ function renderResultsTable() {
   const visibleEntries = getFilteredEntries();
   if (sortColumn) {
     const collator = i18n.collator();
+    const numeric = NUMERIC_SORT_COLUMNS.has(sortColumn);
     visibleEntries.sort((a, b) => {
-      const cmp = collator.compare(sortKeyFor(sortColumn, a), sortKeyFor(sortColumn, b));
+      const ka = sortKeyFor(sortColumn, a);
+      const kb = sortKeyFor(sortColumn, b);
+      const cmp = numeric ? ka - kb : collator.compare(ka, kb);
       return sortDirection === 'asc' ? cmp : -cmp;
     });
   }
@@ -1256,10 +1284,6 @@ function saveEdit(entry, newTitle, newUrl) {
   maybeApplyPendingLanguage();
 }
 
-function updateProgress(done, total) {
-  el('progress').textContent = total > 0 ? i18n.t('progress', { done: i18n.number(done), total: i18n.number(total) }) : '';
-}
-
 // Disables every bulk scan-starting control while a scan is active, so a
 // second click can't even reach the scanActive guard above -- previously
 // the guard caught it (no double-run ever actually happened) but the click
@@ -1294,9 +1318,7 @@ async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) 
     el('progress').textContent = forceRetest ? i18n.t('nothingRetest') : i18n.t('nothingTest');
     return;
   }
-  let done = 0;
   const total = toTest.length;
-  updateProgress(done, total);
   scanActive = true;
   scanStopRequested = false;
   setScanButtonsDisabled(true);
@@ -1317,10 +1339,10 @@ async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) 
   // synthetic scan where each individual request resolved in under 4ms,
   // this throttling-free version took 307s to reach only 1,930/2,200
   // (~6.4 results/sec) -- the network was never the bottleneck, the
-  // per-result full-table redraw was. updateProgress() (one text-node
-  // update) still runs every single result, so the live counter stays
-  // accurate and responsive; the expensive full redraws are capped to
-  // roughly 5/sec during the scan, with one final unconditional redraw
+  // per-result full-table redraw was. The scan bar's own text update
+  // (src/scanbar.js) still runs every single result, so the live counter
+  // stays accurate and responsive; the expensive full redraws are capped
+  // to roughly 5/sec during the scan, with one final unconditional redraw
   // after the loop so the end state is never stale no matter when the
   // last throttled render happened to land.
   let lastRenderAt = 0;
@@ -1336,8 +1358,6 @@ async function runScan(entries = bookmarkEntries, { forceRetest = false } = {}) 
           resultsByUrl[entry.url] = result;
           storage.results.put(result);
           recordScanResult(scanProgress, result);
-          done++;
-          updateProgress(done, total);
           updateScanBar({ progress: scanProgress, status: 'scanning', activityUrl: scanActivityUrl });
           const now = performance.now();
           if (now - lastRenderAt >= RENDER_THROTTLE_MS) {
@@ -1605,7 +1625,7 @@ function renderSortArrows() {
   // Arrows themselves are static markup (always both present); only the
   // header's aria-sort attribute changes, and CSS does the highlighting
   // off that -- this is also the accessible sort-state signal for AT.
-  for (const col of ['title', 'folder', 'url', 'status', 'manual']) {
+  for (const col of SORTABLE_COLUMNS) {
     const ariaSort = sortColumn === col ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none';
     el(`${col}Header`).setAttribute('aria-sort', ariaSort);
   }
@@ -1613,7 +1633,7 @@ function renderSortArrows() {
 // First click on a header sorts A-Z; clicking the same header again flips
 // to Z-A, and keeps toggling on every click after that. Clicking a
 // different header switches to sorting by it, starting at A-Z.
-for (const col of ['title', 'folder', 'url', 'status', 'manual']) {
+for (const col of SORTABLE_COLUMNS) {
   el(`${col}Header`).addEventListener('click', () => {
     sortDirection = sortColumn === col && sortDirection === 'asc' ? 'desc' : 'asc';
     sortColumn = col;
@@ -1736,11 +1756,75 @@ async function boot() {
   document.documentElement.lang = i18n.language;
   applyStaticI18n();
   applyMode();
+
+  // Theme: 'system' (default, never explicitly set) continues following
+  // prefers-color-scheme entirely via CSS. An explicit 'light'/'dark'
+  // choice from the toggle button overrides it.
+  const themePref = await storage.getSetting('theme', 'system');
+  if (themePref === 'light' || themePref === 'dark') {
+    document.documentElement.dataset.theme = themePref;
+  }
+  const systemIsDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const effectiveDark = themePref === 'dark' || (themePref === 'system' && systemIsDark);
+  el('themeIcon').setAttribute('href', effectiveDark ? '#i-moon' : '#i-sun');
+
   renderDonationFooter(document.getElementById('donationFooter'));
   renderAbout(el('aboutDialog'), { logoSrc: '/icons/icon128.png' });
   updateScanBar = buildScanBar(el('scanBar'), {
     frogIconSrc: '/icons/icon48.png',
     onStopClick: () => { scanStopRequested = true; },
+  });
+  setupSidebarResize(el('sidebarResizer'), el('folderCol'));
+  setupColumnResize();
+}
+
+/* ---------------- Stage 5B: adjustable sidebar / column widths ----------
+   Pure presentation, no persistence -- widths reset to CSS defaults on
+   every fresh load. Mirrors the extension's dashboard.js implementation. */
+function setupSidebarResize(resizer, col) {
+  let dragging = false;
+  let startX = 0;
+  let startW = 0;
+  resizer.addEventListener('mousedown', (e) => {
+    dragging = true;
+    startX = e.clientX;
+    startW = col.getBoundingClientRect().width;
+    resizer.classList.add('dragging');
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    col.style.width = `${Math.max(140, Math.min(420, startW + (e.clientX - startX)))}px`;
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    resizer.classList.remove('dragging');
+  });
+}
+
+function setupColumnResize() {
+  let active = null;
+  let startX = 0;
+  let startW = 0;
+  document.querySelectorAll('.col-resize-handle').forEach((handle) => {
+    handle.addEventListener('click', (e) => e.stopPropagation());
+    handle.addEventListener('mousedown', (e) => {
+      active = handle.closest('th');
+      startX = e.clientX;
+      startW = active.getBoundingClientRect().width;
+      handle.classList.add('dragging');
+      e.preventDefault();
+      e.stopPropagation();
+    });
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!active) return;
+    active.style.width = `${Math.max(40, startW + (e.clientX - startX))}px`;
+  });
+  window.addEventListener('mouseup', () => {
+    document.querySelectorAll('.col-resize-handle.dragging').forEach((h) => h.classList.remove('dragging'));
+    active = null;
   });
 }
 

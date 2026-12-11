@@ -7,6 +7,16 @@
 // (testRunActive/stopRequested vs scanActive/scanStopRequested) and just
 // calls the returned `update()` function on every progress tick; this
 // module never reads or mutates that state itself.
+//
+// Three mutually-exclusive visual states, driven by `state.status`:
+//   'scanning'  -- full frog progress bar + percent + Stop, extended across
+//                  the row. Shown while a scan is actually running.
+//   'stopped' / 'completed' -- the frog bar and Stop button are replaced by
+//                  a single compact summary line (status word, counts,
+//                  elapsed) plus a small dismiss ("x") control.
+//   dismissed   -- the whole bar collapses via the `hidden` attribute,
+//                  reclaiming its vertical space entirely, until the next
+//                  scan starts (status 'scanning' always clears dismissal).
 import { i18n } from './i18n.js';
 import { scanPercent, formatElapsed } from './scanprogress.js';
 
@@ -20,9 +30,14 @@ export function buildScanBar(container, { frogIconSrc, onStopClick }) {
   container.textContent = '';
   container.hidden = true;
   container.classList.add('scan-bar');
+  let dismissed = false;
+
+  // ---- running block: extended frog bar, percent + Stop flush right ----
+  const progressBlock = document.createElement('div');
+  progressBlock.className = 'frog-progress';
 
   const barRow = document.createElement('div');
-  barRow.className = 'frog-progress';
+  barRow.className = 'frog-progress-row';
   barRow.setAttribute('role', 'progressbar');
   barRow.setAttribute('aria-valuemin', '0');
   barRow.setAttribute('aria-valuemax', '100');
@@ -44,8 +59,12 @@ export function buildScanBar(container, { frogIconSrc, onStopClick }) {
   track.appendChild(fill);
   const percentLabel = document.createElement('span');
   percentLabel.className = 'frog-progress-percent';
-  barRow.appendChild(track);
-  barRow.appendChild(percentLabel);
+  const stopBtn = document.createElement('button');
+  stopBtn.type = 'button';
+  stopBtn.className = 'scan-bar-stop';
+  stopBtn.addEventListener('click', () => onStopClick());
+  barRow.append(track, percentLabel, stopBtn);
+  progressBlock.appendChild(barRow);
 
   const infoRow = document.createElement('div');
   infoRow.className = 'scan-bar-info';
@@ -57,52 +76,86 @@ export function buildScanBar(container, { frogIconSrc, onStopClick }) {
   elapsedEl.className = 'scan-bar-elapsed';
   const activityEl = document.createElement('span');
   activityEl.className = 'scan-bar-activity';
-  const stopBtn = document.createElement('button');
-  stopBtn.type = 'button';
-  stopBtn.className = 'scan-bar-stop';
-  stopBtn.addEventListener('click', () => onStopClick());
-  infoRow.append(statusEl, countsEl, elapsedEl, activityEl, stopBtn);
+  infoRow.append(statusEl, countsEl, elapsedEl, activityEl);
+  progressBlock.appendChild(infoRow);
 
-  container.append(barRow, infoRow);
+  // ---- summary block: one compact line shown once a scan stops/completes ----
+  const summaryRow = document.createElement('div');
+  summaryRow.className = 'scan-summary-row';
+  const summaryStatusEl = document.createElement('span');
+  summaryStatusEl.className = 'scan-bar-status';
+  const summaryCountsEl = document.createElement('span');
+  summaryCountsEl.className = 'scan-bar-counts';
+  const summaryElapsedEl = document.createElement('span');
+  summaryElapsedEl.className = 'scan-bar-elapsed';
+  const dismissBtn = document.createElement('button');
+  dismissBtn.type = 'button';
+  dismissBtn.className = 'scan-summary-dismiss';
+  dismissBtn.textContent = '×';
+  dismissBtn.title = i18n.t('scanDismiss');
+  dismissBtn.setAttribute('aria-label', i18n.t('scanDismiss'));
+  dismissBtn.addEventListener('click', () => {
+    dismissed = true;
+    container.hidden = true;
+  });
+  summaryRow.append(summaryStatusEl, summaryCountsEl, summaryElapsedEl, dismissBtn);
+
+  container.append(progressBlock, summaryRow);
 
   function update(state) {
     if (!state) {
       container.hidden = true;
       return;
     }
+    const running = state.status === 'scanning';
+    if (running) dismissed = false;
+    if (dismissed) {
+      container.hidden = true;
+      return;
+    }
     container.hidden = false;
     container.dataset.status = state.status;
+    progressBlock.hidden = !running;
+    summaryRow.hidden = running;
 
     const p = state.progress;
     const pct = scanPercent(p);
-    fill.style.width = `${pct}%`;
-    barRow.setAttribute('aria-valuenow', String(pct));
-    percentLabel.textContent = `${pct}%`;
-
-    stopBtn.textContent = i18n.t('stop');
-    stopBtn.hidden = state.status !== 'scanning';
-
     const issues = p.dead + p.failed + p.timedOut;
     container.dataset.issues = issues > 0 ? 'true' : 'false';
+
+    let statusText;
     if (state.status === 'scanning') {
-      statusEl.textContent = i18n.t('scanStatusScanning');
+      statusText = i18n.t('scanStatusScanning');
     } else if (state.status === 'stopped') {
-      statusEl.textContent = i18n.t('scanStatusStopped', { done: i18n.number(p.done), total: i18n.number(p.total) });
+      statusText = i18n.t('scanStatusStopped', { done: i18n.number(p.done), total: i18n.number(p.total) });
     } else {
-      statusEl.textContent = issues > 0
+      statusText = issues > 0
         ? i18n.t('scanStatusCompletedIssues', { n: i18n.number(issues) })
         : i18n.t('scanStatusCompleted');
     }
-
-    countsEl.textContent = i18n.t('scanCounts', {
+    const countsText = i18n.t('scanCounts', {
       done: i18n.number(p.done),
       total: i18n.number(p.total),
       skipped: i18n.number(p.skipped),
       failed: i18n.number(p.failed),
       timedOut: i18n.number(p.timedOut),
     });
-    elapsedEl.textContent = i18n.t('scanElapsed', { time: formatElapsed(Date.now() - p.startedAt) });
-    activityEl.textContent = state.activityUrl ? i18n.t('scanActivity', { url: state.activityUrl }) : '';
+    const elapsedText = i18n.t('scanElapsed', { time: formatElapsed(Date.now() - p.startedAt) });
+
+    if (running) {
+      fill.style.width = `${pct}%`;
+      barRow.setAttribute('aria-valuenow', String(pct));
+      percentLabel.textContent = `${pct}%`;
+      stopBtn.textContent = i18n.t('stop');
+      statusEl.textContent = statusText;
+      countsEl.textContent = countsText;
+      elapsedEl.textContent = elapsedText;
+      activityEl.textContent = state.activityUrl ? i18n.t('scanActivity', { url: state.activityUrl }) : '';
+    } else {
+      summaryStatusEl.textContent = statusText;
+      summaryCountsEl.textContent = countsText;
+      summaryElapsedEl.textContent = elapsedText;
+    }
   }
 
   return update;
