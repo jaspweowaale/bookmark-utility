@@ -1,12 +1,11 @@
 /* Bookmark Utility -- portable app.
    Same visual design system as the extension's dashboard.css (Stage 5A
-   prototype, approved 2026-12-11), adapted to the portable app's existing
-   step-wizard shell rather than a tab/primary-nav layout -- the wizard
-   itself (Import -> Scan -> Clean -> Analytics -> Export) is the existing
-   navigation model and stays unchanged; only the visual language and a
-   handful of control styles (icon toolbar, pill toggles, filter pills,
-   resizable sidebar/columns, 3-state scan bar) are shared with the
-   extension. Selectors that must match markup from src/*.js (charts.js,
+   prototype, approved 2026-12-11). As of the v1.0.2 final corrections
+   pass, Analytics is split into its own top-level workspace via a small
+   #primaryNav (Bookmarks/Analytics) + .view toggle, same tab model the
+   extension already used -- the step-wizard shell (Import -> Scan ->
+   Clean -> Export) remains the "Bookmarks" workspace's own internal flow,
+   unchanged. Selectors that must match markup from src/*.js (charts.js,
    worldmap.js) keep their existing names -- only values changed. */
 * { box-sizing: border-box; }
 :root {
@@ -40,6 +39,25 @@ svg.icon { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-w
 .pill-toggle button { border: none; background: var(--surface); padding: 5px 12px; cursor: pointer; color: var(--text-dim); font-size: 12px; border-radius: 0; }
 .pill-toggle button.active { background: var(--green); color: #fff; font-weight: 600; }
 .lang-select { padding: 5px 7px; cursor: pointer; font-size: 12px; }
+
+/* Primary nav: Bookmarks / Analytics -- exactly one .view is ever visible
+   (app.js toggles .active), same tab model as the extension. */
+.primary-nav { display: flex; gap: 4px; padding: 6px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.primary-nav .tab-btn { display: flex; align-items: center; gap: 7px; border: none; background: none; padding: 7px 14px; border-radius: 6px; cursor: pointer; color: var(--text-dim); font-size: 13px; font-weight: 500; }
+.primary-nav .tab-btn:hover { background: var(--surface-2); color: var(--text); }
+.primary-nav .tab-btn.active { background: var(--green-soft); color: var(--green); font-weight: 700; }
+html[data-theme="dark"] .primary-nav .tab-btn.active { color: var(--green-light); }
+.view { display: none; }
+.view.active { display: block; }
+
+/* Contextual "i" help popovers -- replaces permanent explanatory
+   paragraphs with the same text shown on demand instead. */
+.info-btn { border: 1px solid var(--border); background: var(--surface); width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text-faint); font-size: 11px; font-weight: 700; padding: 0; flex-shrink: 0; }
+.info-btn:hover { background: var(--surface-2); color: var(--text); }
+.info-pop { position: relative; max-width: 480px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.1); padding: 10px 12px; font-size: 12px; color: var(--text-dim); margin: 6px 0 10px; }
+.info-pop[hidden] { display: none; }
+.section-title-row { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.section-title-row h2 { font-size: 14px; margin: 0; border: none; padding: 0; }
 
 .about-dialog { border: none; border-radius: 8px; padding: 0; max-width: 320px; box-shadow: 0 4px 24px rgba(0,0,0,0.25); background: var(--surface); color: var(--text); }
 .about-dialog::backdrop { background: rgba(0,0,0,0.35); }
@@ -140,14 +158,6 @@ html[data-theme="dark"] .worldmap-country { fill: #2a2d30; stroke: #1e2124; }
 .btn-primary:hover:not(:disabled) { background: var(--green-ink); }
 .btn-small { padding: 3px 8px; font-size: 11px; }
 
-/* Scan filters (Simple Mode only) restyled as pill-checkboxes -- same
-   functionality (two independent toggles), consistent look with the
-   extension's filter-pill row. */
-.filter-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
-.filter-pill-check { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 5px 12px; cursor: pointer; font-size: 12px; color: var(--text-dim); }
-.filter-pill-check:has(input:checked) { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
-html[data-theme="dark"] .filter-pill-check:has(input:checked) { color: var(--green-light); }
-
 /* Persistent scan-status bar -- see src/scanbar.js for the 3-state
    (running/summary/hidden) machine, shared with the extension. */
 .scan-bar { margin-bottom: 10px; padding: 8px 14px; border: 1px solid #cfe8d1; border-radius: 8px; background: var(--green-soft); }
@@ -175,7 +185,6 @@ html[data-theme="dark"] .scan-summary-row { color: #f0b35c; }
 .scan-summary-dismiss:hover { background: rgba(0,0,0,0.08); }
 @media (prefers-reduced-motion: reduce) { .frog-progress-fill { transition: none; } }
 
-.selection-note { color: var(--text-dim); font-size: 12px; margin: 0 0 8px; }
 
 /* Selection / action bar -- icon toolbar, sticky so it stays reachable
    while scrolling a long results table. */
@@ -209,7 +218,6 @@ html[data-theme="dark"] .icon-toolbar button.danger:hover:not(:disabled) { backg
 .rename-folder-row input { flex: 1; min-width: 0; font-size: 12px; padding: 3px 6px; }
 .rename-folder-row button { font-size: 11px; padding: 3px 8px; }
 .folder-tree { max-height: 60vh; overflow: auto; padding: 6px; font-size: 12px; }
-.folder-retest-btn { margin: 0 9px 7px; width: calc(100% - 18px); font-size: 12px; }
 .folder-tree div { cursor: pointer; padding: 3px 6px; white-space: nowrap; border-radius: 4px; }
 .folder-tree div.selected { background: var(--green-soft); color: var(--green-ink); }
 html[data-theme="dark"] .folder-tree div.selected { color: #8fd49c; }
@@ -268,10 +276,6 @@ button[disabled] { cursor: default; }
 .mode-toggle { padding: 6px 12px; cursor: pointer; }
 .export-row { margin-top: 8px; display: flex; gap: 8px; }
 
-.clean-options { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
-.clean-options > label { font-size: 13px; }
-.count-badge { color: var(--text-faint); font-size: 12px; }
-.scan-defaults-note { color: var(--text-dim); font-size: 12px; max-width: 640px; margin: 0; }
 
 #duplicatesList .group { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--surface); }
 #duplicatesList .group h3 { font-size: 12.5px; margin: 0 0 6px; word-break: break-all; }

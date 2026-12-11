@@ -415,6 +415,39 @@ function getGroupMemberIds() {
   return [...activeGroup.ids];
 }
 
+/* ---------------- Context-aware single Scan button ----------------
+   One button, one label, one scope -- computed fresh on every call, never
+   silently narrowed by search text or status filters. Precedence: an
+   explicit individual selection always wins; otherwise a selected folder
+   (itself represented as activeGroup.type === 'folder', see selectFolder());
+   otherwise any other active group (a clicked stat/filter pill, duplicate
+   group, etc.); otherwise everything. Mirrors portable-ui/app.js's
+   identical scanScopeInfo()/updateScanButton(). */
+function scanScopeInfo() {
+  if (selectedIds.size > 0) {
+    return { kind: 'selected', entries: bookmarkEntries.filter((e) => selectedIds.has(e.id)) };
+  }
+  if (activeGroup && activeGroup.type === 'folder') {
+    return { kind: 'folder', entries: bookmarkEntries.filter(matchesFolder), name: activeGroup.label };
+  }
+  if (activeGroup) {
+    return { kind: 'group', entries: bookmarkEntries.filter((e) => activeGroup.ids.has(e.id)), name: activeGroup.label };
+  }
+  return { kind: 'all', entries: bookmarkEntries };
+}
+
+const SCAN_LABEL_KEYS = { all: 'scanAllLabel', folder: 'scanFolderLabel', selected: 'scanSelectedLabel', group: 'scanGroupLabel' };
+const SCAN_TOOLTIP_KEYS = { all: 'scanScopeTooltipAll', folder: 'scanScopeTooltipFolder', selected: 'scanScopeTooltipSelected', group: 'scanScopeTooltipGroup' };
+
+function updateScanButton() {
+  const btn = el('btnTestAll');
+  if (!btn) return;
+  const scope = scanScopeInfo();
+  const n = scope.entries.length;
+  btn.querySelector('span').textContent = i18n.t(SCAN_LABEL_KEYS[scope.kind]);
+  btn.title = i18n.t(SCAN_TOOLTIP_KEYS[scope.kind], { n: i18n.number(n), name: scope.name });
+}
+
 // Shared fallback used by Copy URLs / Copy Titles+URLs / Backup Selected:
 // operate on the current selection if anything is selected, otherwise fall
 // back to the whole active group (or everything, if no group) -- the same
@@ -460,6 +493,7 @@ function enterUrlGroup(type, key, label, entries) {
 }
 
 function renderGroupHeader() {
+  updateScanButton();
   const bar = el('groupHeaderBar');
   if (!bar) return;
   if (!activeGroup) {
@@ -950,6 +984,7 @@ function renderCounters() {
 }
 
 function updateSelectedCount() {
+  updateScanButton();
   const el2 = el('selectedCount');
   if (el2) el2.textContent = i18n.t('selected', { n: i18n.number(selectedIds.size) });
 }
@@ -1389,8 +1424,7 @@ function ensureHostPermission() {
 // too, and the existing guard+alert already prevents any real conflict.
 function setScanButtonsDisabled(disabled) {
   el('btnTestAll').disabled = disabled;
-  el('btnTestFolder').disabled = disabled;
-  el('btnTestSelected').disabled = disabled;
+  el('btnScanUntested').disabled = disabled;
   el('btnRetestFailed').disabled = disabled;
   // Stage 2 group operations -- new this stage, so (unlike the pre-existing
   // Remove/Flag/Export buttons, left exactly as they were) these are gated
@@ -2063,19 +2097,25 @@ function wireEvents() {
     updateSelectedCount();
   });
 
-  el('btnTestAll').addEventListener('click', () => testEntries(bookmarkEntries));
-  el('btnTestFolder').addEventListener('click', async () => {
-    if (!selectedFolder) {
-      await showAlert(i18n.t('selectFolderFirst'));
+  // The one primary Scan button: context/scope computed fresh on every
+  // click (see scanScopeInfo()), always a forced fresh check regardless of
+  // any existing result -- no more silent "nothing to test, use Retest to
+  // force" (that message now only applies to the two Advanced-Mode-only
+  // specialized tools below, where it's accurate rather than confusing).
+  el('btnTestAll').addEventListener('click', async () => {
+    const scope = scanScopeInfo();
+    if (scope.entries.length === 0) {
+      await showAlert(i18n.t('nothingToScan'));
       return;
     }
-    // forceRetest so this genuinely retests a folder already tested before
-    // (previously it silently skipped anything with an existing result,
-    // which made it a no-op the second time you clicked it on the same
-    // folder).
-    testEntries(bookmarkEntries.filter(matchesFolder), { forceRetest: true });
+    testEntries(scope.entries, { forceRetest: true });
   });
-  el('btnTestSelected').addEventListener('click', () => testEntries(bookmarkEntries.filter((e) => selectedIds.has(e.id)), { forceRetest: true }));
+  // Advanced Mode only: specialized tools for the two cases the single
+  // Scan button no longer silently does on every click -- testing only
+  // what has no result yet, or only what previously failed.
+  el('btnScanUntested').addEventListener('click', () => {
+    testEntries(bookmarkEntries.filter((e) => !resultsByUrl[e.url]), { forceRetest: true });
+  });
   el('btnRetestFailed').addEventListener('click', () => {
     const failedStatuses = new Set(['not-found', 'gone', 'other-error', 'connection-failed']);
     const entries = bookmarkEntries.filter((e) => failedStatuses.has(effectiveStatus(e.url)));

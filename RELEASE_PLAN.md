@@ -337,6 +337,62 @@ tab (drafts ready in `dist\store-assets\cws-listing-draft.md` /
 `cws-listing-draft-vi.md` and `dist\store-assets\vi-extension-dashboard.png`
 / `vi-portable-dashboard.png`).
 
+**Update (2026-12-11, Stage 5C: final design corrections + release prep).**
+Full spec preserved at `STAGE5C_SPEC.md`; see `CHANGELOG.md`'s Stage 5C
+entry for the itemized implementation list (clickable stats replacing the
+redundant filter checkboxes, one context-aware Scan button in both
+distributions, Analytics confirmed as a fully separate workspace, long
+instructional paragraphs converted to info-popovers). Verified live via
+CDP in both distributions, not just read from source: Analytics is
+`display:none` when inactive; the Scan button's label/tooltip/scope
+updates correctly through the full selected > folder > group > all
+precedence chain including nested-subfolder inclusion; clicking a
+clickable stat or a folder never changes `selectedIds` (0 selected before
+and after); the old filter/selection checkboxes are confirmed absent from
+the DOM. Full regression suite re-run and passing (144/144) after every
+batch of changes.
+
+**Release packages built and verified from the actual release build
+(`build-release.ps1`, not the dev build) via `package-release.ps1`:**
+- `dist\bookmark-utility-extension-v1.0.2.zip` — 369,895 bytes, SHA-256
+  `DAA56630AA8D7B3FABAC1C2061456337DCCB5A097BB15C12B56FA87E07BDFCB1`.
+  44 files; `manifest.json` version confirmed `1.0.2`.
+- `dist\bookmark-utility-portable-v1.0.2.zip` — 6,492,538 bytes, SHA-256
+  `27CC1EC43AF5DCB8FEB9B51B73FF952D601F4D5F528BF203EF7F78277F064213`.
+  Release `bookmarkutility.exe`: 11,778,560 bytes.
+
+Both packages smoke-tested as the actual packaged artifacts (extension
+extracted and loaded via CfT; portable backend launched with
+`-ExePath` pointed explicitly at the release exe, not the default dev
+build) — Scan button label and Analytics sub-nav both confirmed correct,
+zero console errors in either.
+
+**CWS screenshots refreshed** (`dist\store-assets\{simple,advanced,
+duplicates,folder-management}-{light,dark}.png`, 1280x800, from the actual
+packaged extension) — captured with bookmarks created via
+`chrome.bookmarks.create()` and results seeded directly into the
+`bookmark-manager` IndexedDB `results` store (keyed by the same real
+`crawler`/`storage.js` shape the app itself writes), **not from a real
+scan** — `chrome.permissions.request()`'s native OS-level prompt sits
+outside the page and cannot be satisfied by headless CDP automation, a
+known, unrelated, previously-confirmed gap (the scan mechanism itself is
+verified elsewhere, live, against the portable app's real backend, which
+has no such permission gate). Old pre-redesign screenshots overwritten.
+
+**CWS status re-checked (read-only, 2026-12-11) via the same
+`cws_release.py status` call as 2026-12-05/2026-12-09 — unchanged: v0.1.5
+`PUBLISHED` at 100% deployment, no `submittedItemRevisionStatus` present.**
+No upload or publish action taken.
+
+**Release notes, website/product-page copy, GitHub release listing**
+drafted at `RELEASE_DRAFT_v1.0.2.md` — drafts only, nothing deployed,
+pushed, or submitted.
+
+**Still not done, per the explicit no-go instruction for this pass:** no
+GitHub push, no GitHub release, no website deployment, no Chrome Web
+Store submission. Changes committed locally only — see `CHANGELOG.md` for
+the commit this corresponds to.
+
 Everything below this point describes the **pre-release planning state**
 (current version read "0.1.0, unpublished" at the time it was written) and
 is kept only as the original research record (license options considered,

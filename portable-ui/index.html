@@ -31,6 +31,8 @@
 <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
 <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.9" y1="4.9" x2="6.3" y2="6.3"/><line x1="17.7" y1="17.7" x2="19.1" y2="19.1"/><line x1="4.9" y1="19.1" x2="6.3" y2="17.7"/><line x1="17.7" y1="6.3" x2="19.1" y2="4.9"/></symbol>
 <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></symbol>
+<symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><line x1="4" y1="20" x2="4" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="20" y1="20" x2="20" y2="14"/></symbol>
 </defs>
 </svg>
 
@@ -52,7 +54,17 @@
   <button id="btnExit" class="iconbtn exit-btn" data-i18n="exit">Exit Application</button>
 </header>
 
+<!-- Analytics is a completely separate workspace: only one of these two
+     views is ever visible at a time (see activateView() in app.js). A
+     separate HTML section alone would not satisfy this -- the .view
+     class + [hidden]/.active toggle is what actually enforces it. -->
+<nav class="primary-nav" id="primaryNav">
+  <button type="button" class="tab-btn active" data-view="bookmarks"><svg class="icon"><use href="#i-bookmark"/></svg> <span data-i18n="bookmarksTab">Bookmarks</span></button>
+  <button type="button" class="tab-btn" data-view="analytics"><svg class="icon"><use href="#i-chart"/></svg> <span data-i18n="analyticsTab">Analytics</span></button>
+</nav>
+
 <main>
+<div class="view active" id="view-bookmarks">
   <section id="step-import" class="workflow-step">
     <h2 data-i18n="stepImport">1. Import bookmarks</h2>
     <p data-i18n="portableImportNote">Export bookmarks from your browser first (its own "Export bookmarks" feature —
@@ -63,31 +75,17 @@
   </section>
 
   <section id="step-scan" class="workflow-step" hidden>
-    <h2 data-i18n="stepScan">2. Scan bookmarks</h2>
     <div class="counters" id="counters"></div>
     <div class="scan-controls">
-      <button id="btnScan" class="btn btn-primary" type="button"><svg class="icon"><use href="#i-play"/></svg> <span data-i18n="scanDead">Scan for Dead Links</span></button>
-      <button id="btnRetestSelected" class="btn" data-i18n="retestSelected">Retest Selected</button>
-      <button id="btnRetestFailed" class="btn advanced-only" data-i18n="retestFailed">Retest Failed</button>
+      <button id="btnScan" class="btn btn-primary" type="button"><svg class="icon"><use href="#i-play"/></svg> <span>Scan All</span></button>
+      <button id="btnScanUntested" class="btn advanced-only" data-i18n="scanUntested">Scan Untested</button>
+      <button id="btnRetestFailed" class="btn advanced-only" data-i18n="scanFailed">Scan Failed</button>
       <span class="progress" id="progress"></span>
     </div>
     <div id="scanBar" class="scan-bar" hidden></div>
-    <div class="simple-only filter-row">
-      <label class="filter-pill-check"><input type="checkbox" id="simpleDeadOnlyFilter"> <span data-i18n="deadOnly">Show dead links only</span></label>
-      <label class="filter-pill-check"><input type="checkbox" id="simpleDupOnlyFilter"> <span data-i18n="dupOnly">Show duplicates only</span></label>
-    </div>
-    <div class="clean-options">
-      <label><input type="checkbox" id="selectDeadLinks"> <span data-i18n="selectDeadLinks">Select confirmed dead links</span> <span class="count-badge" id="deadCountLabel"></span></label>
-      <label class="simple-only"><input type="checkbox" id="selectDuplicates"> <span data-i18n="selectExtra">Select extra duplicate copies</span> <span class="count-badge" id="dupCountLabel"></span></label>
-      <p class="scan-defaults-note simple-only" data-i18n="portableDupSimple">Keeps the first copy found in each duplicate
-         group and selects the rest. Switch to Advanced Mode for the Duplicates tab to choose a
-         specific copy per group instead.</p>
-    </div>
-    <p class="selection-note" data-i18n="portableSelection">Check a bookmark below to select it, then choose an action in the
-       bar above the table. Selecting never changes anything by itself -- only "Delete Selected"
-       (below) removes a bookmark from the working collection, and that always asks first.</p>
     <div class="selection-row action-bar" id="actionBar">
       <span class="count" id="selectedCount">0 selected</span>
+      <button class="info-btn" type="button" data-info="selNote">i</button>
       <div class="search-box">
         <svg class="icon"><use href="#i-search"/></svg>
         <input type="search" id="simpleSearchFilter" placeholder="Search title, URL, or folder..." data-i18n-placeholder="searchFolder">
@@ -106,6 +104,9 @@
       </div>
       <button id="btnUndoDelete" class="btn" hidden data-i18n="undoDelete">Undo Deletion</button>
     </div>
+    <div class="info-pop" id="pop-selNote" hidden data-i18n="portableSelection">Check a bookmark below to select it, then choose an action in the
+       bar above. Selecting never changes anything by itself -- only "Delete Selected" removes a
+       bookmark from the working collection, and that always asks first.</div>
     <div id="groupHeaderBar" class="group-header-bar" hidden></div>
     <div id="groupListPanel" class="group-list-panel" hidden></div>
     <div id="normalResultsView" class="bk-layout">
@@ -125,7 +126,6 @@
           <button type="button" id="btnRenameFolderCancel" data-i18n="cancel">Cancel</button>
         </div>
         <div id="folderTree" class="folder-tree"></div>
-        <button type="button" id="btnRetestFolder" class="btn folder-retest-btn" data-i18n="retestFolder">Retest This Folder</button>
       </aside>
 
       <div class="sidebar-resizer" id="sidebarResizer" data-i18n-title="resizeSidebar" title="Drag to resize the folder panel"></div>
@@ -151,27 +151,27 @@
   </section>
 
   <section id="step-clean" class="workflow-step advanced-only" hidden>
-    <h2 data-i18n="stepDup">3. Duplicates — Advanced Mode</h2>
+    <div class="section-title-row">
+      <h2 data-i18n="stepDup">Duplicates</h2>
+      <button class="info-btn" type="button" data-info="dupNote">i</button>
+    </div>
+    <div class="info-pop" id="pop-dupNote" hidden data-i18n="portableDupNote">Duplicate URLs may exist intentionally in different folders — nothing here is removed
+       automatically or changes your imported entries. Pick which copy to keep per group, or
+       keep all copies; your choice only affects the selection above, not your imported entries.</div>
     <div id="step-duplicates">
-      <p data-i18n="portableDupNote">Duplicate URLs may exist intentionally in different folders — nothing here is removed
-         automatically or changes your imported entries. Pick which copy to keep per group, or
-         keep all copies; your choice only affects the selection above, not your imported entries.</p>
       <div id="duplicatesList"></div>
     </div>
   </section>
 
-  <section id="step-analytics" class="workflow-step" hidden>
-    <h2 data-i18n="analyticsTab">Analytics</h2>
-    <div class="subnav" id="analyticsSubnav"></div>
-    <div id="analyticsPanels" class="analytics-panels"></div>
-  </section>
-
   <section id="step-export" class="workflow-step" hidden>
-    <h2 data-i18n="stepExport">4. Export</h2>
-    <p><span data-i18n="portableExportNoteBefore">Exports a </span><strong data-i18n="portableExportNoteStrong">new, separate file</strong><span data-i18n="portableExportNoteAfter"> — your original imported file is never
+    <div class="section-title-row">
+      <h2 data-i18n="stepExport">Export</h2>
+      <button class="info-btn" type="button" data-info="exportNote">i</button>
+    </div>
+    <div class="info-pop" id="pop-exportNote" hidden data-i18n="portableExportNoteFull">Exports a new, separate file — your original imported file is never
        overwritten. Importing an exported file into your browser may create duplicate
        bookmarks rather than replacing your existing collection; check your browser's
-       import options.</span></p>
+       import options.</div>
 
     <div id="collectionStatus"></div>
 
@@ -185,6 +185,14 @@
       <button id="btnExportJson" class="btn" data-i18n="exportOriginalJson">Export Original (All) as JSON</button>
     </div>
   </section>
+</div>
+
+<div class="view" id="view-analytics">
+  <section id="step-analytics" class="workflow-step" hidden>
+    <div class="subnav" id="analyticsSubnav"></div>
+    <div id="analyticsPanels" class="analytics-panels"></div>
+  </section>
+</div>
 </main>
 
 <footer id="donationFooter"></footer>

@@ -1,6 +1,52 @@
 # Changelog
 
-## 1.0.2 (in development — Stage 5B: visual redesign, both distributions)
+## 1.0.2 (in development — Stage 5C: final design corrections, both distributions)
+
+- **Stage 5C corrections** (full spec preserved at `STAGE5C_SPEC.md`),
+  addressing owner feedback that the portable interface still carried
+  excessive information, redundant controls, inline Analytics, and
+  confusing scan instructions:
+  - **Clickable statistics replace redundant filter checkboxes.**
+    Bookmarks/Folders/Working/Confirmed Dead/Skipped/Unique URLs/
+    Duplicate Groups/Extra Copies are each clickable (when their count is
+    non-zero) and open that exact collection via the existing
+    `activeGroup`/`enterUrlGroup()` mechanism — same navigation already
+    used for folders and duplicate groups, not a new one. The old
+    "Show Dead Links Only" / "Show Duplicates Only" simple-mode checkboxes
+    and their backing `deadLinkCandidateIds()`/`duplicateCandidateIds()`
+    helpers are removed entirely, as are the separate group-selection
+    checkboxes — group-wide selection now goes through the existing
+    "Select Entire Group" toolbar action. Verified live via CDP that
+    clicking a stat or a folder never changes `selectedIds` (0 selected
+    before and after) — filtering and selection stay fully independent.
+  - **One context-aware Scan button, both distributions.** `#btnScan`
+    (portable) / `#btnTestAll` (extension) now reads its scope from a
+    single precedence chain — explicit selection, then the active folder
+    (including nested subfolders), then another active group, else the
+    whole collection — and relabels itself "Scan Selected" / "Scan
+    Folder" / "Scan Group" / "Scan All" with a tooltip stating the exact
+    count, updating immediately on any context change. Every normal scan
+    now force-retests regardless of prior results (no more "Nothing to
+    test — use Retest to force"); a scope with zero bookmarks shows a
+    "Nothing to scan" message instead of silently doing nothing. The
+    separate per-scope Retest buttons (`btnTestFolder`/`btnTestSelected` /
+    `btnRetestFolder`/`btnRetestSelected`) are removed as redundant now
+    that the primary button already targets the right scope; "Scan
+    Untested" and "Scan Failed" remain as Advanced-only specialized tools.
+  - **Analytics is a fully separate workspace, not an inline section**, in
+    both distributions — its own primary-nav tab (`view-analytics` /
+    existing `data-tab=analytics`), `display:none` when inactive, with
+    the Overview/Domains/Geography/Categories sub-navigation unchanged.
+  - Long instructional paragraphs (selection note, duplicates-step and
+    export-step explanations) converted to short labels plus an
+    `.info-btn`/`.info-pop` tooltip/popover, matching the pattern already
+    used elsewhere in the redesign, instead of permanent on-screen prose.
+  - No change to scan concurrency limits, cancellation, private-network
+    exclusions, dedup logic, or any preserved toolkit capability (copy,
+    backup, export, folder nav/rename/move, manual verification,
+    classification, sorting, PSL, i18n, themes, deletion
+    confirmations/backups). Full regression suite re-run and passing
+    (144/144) after every batch of these changes.
 
 - **Analytics sub-navigation implemented, both distributions** — the
   approved Stage 5A design's missing piece: Analytics now has Overview

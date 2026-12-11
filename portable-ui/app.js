@@ -111,8 +111,6 @@ let categoryCustomEditingId = null; // id of the single row currently showing th
 let duplicateGroups = [];
 let duplicateCountByUrl = new Map();
 let uiMode = 'simple'; // never persisted — every load starts Simple, same rule as the browser extension
-let simpleDeadOnlyFilter = false;
-let simpleDupOnlyFilter = false;
 let searchQuery = '';
 let scanStopRequested = false;
 let scanActive = false;
@@ -346,6 +344,7 @@ function enterUrlGroup(type, key, label, entries) {
 }
 
 function renderGroupHeader() {
+  updateScanButton();
   const bar = el('groupHeaderBar');
   if (!bar) return;
   if (!activeGroup) {
@@ -753,34 +752,12 @@ let selectedIds = new Set();
 let lastDeletion = null;
 let lastDeletionGroupIds = null; // ids the most recent deletion removed from activeGroup.ids, if any -- restored by undoDeletion()
 
-// Every bookmark currently classified "confirmed dead" -- used both to
-// label the bulk checkbox and to compute its own checked/indeterminate
-// state (same pattern as the header "select all visible" checkbox).
-function deadLinkCandidateIds() {
-  return bookmarkEntries
-    .filter((e) => linktest.isExcludedAsBroken(resultsByUrl[e.url], manualVerificationByUrl[e.url]))
-    .map((e) => e.id);
-}
-
-// Every duplicate-group entry except the first (the Simple Mode bulk
-// default: keep the first copy, select the rest).
-function duplicateCandidateIds() {
-  const ids = [];
-  for (const g of duplicateGroups) {
-    const [, ...rest] = g.entries;
-    for (const e of rest) ids.push(e.id);
-  }
-  return ids;
-}
-
-function updateCandidateLabels() {
-  el('deadCountLabel').textContent = `(${i18n.number(deadLinkCandidateIds().length)})`;
-  el('dupCountLabel').textContent = `(${i18n.number(duplicateCandidateIds().length)})`;
-}
-
-// Shared by both the dead-link and duplicate bulk checkboxes, and the
-// header "select all visible" checkbox: checked iff every candidate is
-// currently selected, indeterminate iff some (but not all) are.
+// Used by the header "select all visible" checkbox: checked iff every
+// candidate is currently selected, indeterminate iff some (but not all)
+// are. (Previously also shared by the "select confirmed dead"/"select
+// duplicates" bulk checkboxes -- removed; clicking the Confirmed Dead/
+// Extra Copies stat now opens that exact collection, then "Select Entire
+// Group" in the icon toolbar selects it -- one mechanism, not two.)
 function updateStampCheckboxState(id, candidateIds) {
   const box = el(id);
   if (candidateIds.length === 0) {
@@ -794,6 +771,7 @@ function updateStampCheckboxState(id, candidateIds) {
 }
 
 function renderActionBar() {
+  updateScanButton();
   const n = selectedIds.size;
   el('selectedCount').textContent = i18n.t('selected', { n: i18n.number(n) });
   el('btnExportSelectedHtml').disabled = n === 0;
@@ -804,7 +782,6 @@ function renderActionBar() {
 }
 
 function renderCollectionStatus() {
-  updateCandidateLabels();
   const container = el('collectionStatus');
   container.textContent = '';
   const summary = document.createElement('dl');
@@ -850,6 +827,33 @@ el('themeToggle').addEventListener('click', async () => {
   document.documentElement.dataset.theme = next;
   el('themeIcon').setAttribute('href', next === 'dark' ? '#i-moon' : '#i-sun');
   await storage.setSetting('theme', next);
+});
+
+// Analytics as a completely separate workspace: exactly one of
+// #view-bookmarks/#view-analytics is ever visible, toggled here -- never
+// both, in either Simple or Advanced Mode. Mirrors the browser extension's
+// tab model (dashboard.js's activateTab()).
+el('primaryNav').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-view]');
+  if (!btn) return;
+  document.querySelectorAll('#primaryNav button').forEach((b) => b.classList.toggle('active', b === btn));
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${btn.dataset.view}`));
+});
+
+// Contextual "i" help popovers -- replaces several permanent explanatory
+// paragraphs with the same text shown on demand instead (mirrors the
+// extension's identical pattern).
+document.querySelectorAll('.info-btn').forEach((btn) => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const pop = el(`pop-${btn.dataset.info}`);
+    const open = !pop.hidden;
+    document.querySelectorAll('.info-pop').forEach((p) => { p.hidden = true; });
+    pop.hidden = open;
+  });
+});
+document.addEventListener('click', () => {
+  document.querySelectorAll('.info-pop').forEach((p) => { p.hidden = true; });
 });
 
 el('languageSelect').addEventListener('change', (e) => {
@@ -1003,26 +1007,35 @@ async function handleImportFile(file) {
   renderActionBar();
 }
 
+// Every displayed statistic is clickable (when non-zero) and opens exactly
+// the collection it counts, via the same enterUrlGroup()/openGroupListView()
+// mechanism every other group entry point already uses -- never touches
+// selectedIds, so opening a group never selects or modifies anything by
+// itself (selection stays a deliberate, separate action: "Select Entire
+// Group" in the icon toolbar below).
 function renderCounters() {
-  const working = bookmarkEntries.reduce(
-    (n, e) => n + ((resultsByUrl[e.url] && resultsByUrl[e.url].classification === 'working') ? 1 : 0), 0);
-  const dead = bookmarkEntries.reduce((n, e) => n + (linktest.isConfirmedBroken(resultsByUrl[e.url]) ? 1 : 0), 0);
+  const working = bookmarkEntries.filter((e) => resultsByUrl[e.url] && resultsByUrl[e.url].classification === 'working');
+  const dead = bookmarkEntries.filter((e) => linktest.isConfirmedBroken(resultsByUrl[e.url]));
   // Shown separately from working/dead so a safety-skipped bookmark (private
   // address, embedded credentials, a recognizable sensitive-link pattern, or
   // an unsupported scheme) is never confused with an untested or a broken
   // one -- see simplelabels.js for the reason shown per-row.
-  const skipped = bookmarkEntries.reduce((n, e) => n + ((resultsByUrl[e.url] && resultsByUrl[e.url].classification === 'skipped') ? 1 : 0), 0);
+  const skipped = bookmarkEntries.filter((e) => resultsByUrl[e.url] && resultsByUrl[e.url].classification === 'skipped');
+  const extraCopies = [];
+  for (const g of duplicateGroups) {
+    const [, ...rest] = g.entries;
+    extraCopies.push(...rest);
+  }
   const container = el('counters');
   container.textContent = '';
-  const extraCopies = duplicateGroups.reduce((n, g) => n + g.entries.length - 1, 0);
   for (const [label, value, onClick] of [
     [i18n.t('bookmarks'), bookmarkEntries.length, showAllBookmarks],
-    [i18n.t('working'), working, null],
-    [i18n.t('deadLinks'), dead, null],
-    [i18n.t('skipped'), skipped, null],
+    [i18n.t('working'), working.length, working.length ? () => enterUrlGroup('status', 'working', i18n.t('working'), working) : null],
+    [i18n.t('deadLinks'), dead.length, dead.length ? () => enterUrlGroup('status', 'dead', i18n.t('deadLinks'), dead) : null],
+    [i18n.t('skipped'), skipped.length, skipped.length ? () => enterUrlGroup('status', 'skipped', i18n.t('skipped'), skipped) : null],
     [i18n.t('uniqueUrls'), uniqueUrlGroups(bookmarkEntries).length, () => openGroupListView('uniqueUrls')],
     [i18n.t('dupGroups'), duplicateGroups.length, () => openGroupListView('duplicates')],
-    [i18n.t('extraCopies'), extraCopies, null],
+    [i18n.t('extraCopies'), extraCopies.length, extraCopies.length ? () => enterUrlGroup('status', 'extraCopies', i18n.t('extraCopies'), extraCopies) : null],
   ]) {
     const stat = document.createElement(onClick ? 'button' : 'div');
     stat.className = onClick ? 'stat stat-link' : 'stat';
@@ -1042,15 +1055,45 @@ function renderCounters() {
   }
 }
 
+/* ---------------- Context-aware single Scan button ----------------
+   One button, one label, one scope -- computed fresh on every call, never
+   silently narrowed by search text or status filters. Precedence: an
+   explicit individual selection always wins; otherwise a selected folder
+   (itself represented as activeGroup.type === 'folder', see selectFolder());
+   otherwise any other active group (a clicked stat, duplicate group, etc.);
+   otherwise everything. */
+function scanScopeInfo() {
+  if (selectedIds.size > 0) {
+    return { kind: 'selected', entries: bookmarkEntries.filter((e) => selectedIds.has(e.id)) };
+  }
+  if (activeGroup && activeGroup.type === 'folder') {
+    return { kind: 'folder', entries: bookmarkEntries.filter(matchesFolder), name: activeGroup.label };
+  }
+  if (activeGroup) {
+    return { kind: 'group', entries: bookmarkEntries.filter((e) => activeGroup.ids.has(e.id)), name: activeGroup.label };
+  }
+  return { kind: 'all', entries: bookmarkEntries };
+}
+
+const SCAN_LABEL_KEYS = { all: 'scanAllLabel', folder: 'scanFolderLabel', selected: 'scanSelectedLabel', group: 'scanGroupLabel' };
+const SCAN_TOOLTIP_KEYS = { all: 'scanScopeTooltipAll', folder: 'scanScopeTooltipFolder', selected: 'scanScopeTooltipSelected', group: 'scanScopeTooltipGroup' };
+
+function updateScanButton() {
+  const btn = el('btnScan');
+  if (!btn) return;
+  const scope = scanScopeInfo();
+  const n = scope.entries.length;
+  btn.querySelector('span').textContent = i18n.t(SCAN_LABEL_KEYS[scope.kind]);
+  btn.title = i18n.t(SCAN_TOOLTIP_KEYS[scope.kind], { n: i18n.number(n), name: scope.name });
+}
+
+// Filtering (active group + free-text search) is now the ONLY thing that
+// narrows this list -- the old Simple-mode "dead only"/"duplicates only"
+// checkboxes are gone, replaced entirely by the clickable stats above
+// (click "Confirmed Dead"/"Extra Copies" to open that exact collection via
+// the same activeGroup mechanism every other group uses).
 function getFilteredEntries() {
   let entries = bookmarkEntries.filter(matchesActiveGroup);
-  if (uiMode === 'simple' && (simpleDeadOnlyFilter || simpleDupOnlyFilter)) {
-    entries = entries.filter((e) => {
-      const matchesDead = simpleDeadOnlyFilter && linktest.isConfirmedBroken(resultsByUrl[e.url]);
-      const matchesDup = simpleDupOnlyFilter && (duplicateCountByUrl.get(e.url) || 1) > 1;
-      return matchesDead || matchesDup;
-    });
-  }
   if (searchQuery) {
     const q = searchQuery.toLowerCase();
     entries = entries.filter((e) =>
@@ -1058,14 +1101,6 @@ function getFilteredEntries() {
       e.url.toLowerCase().includes(q) ||
       (e.path && e.path.length && e.path.join(' / ').toLowerCase().includes(q))
     );
-  }
-  if (uiMode === 'simple' && simpleDupOnlyFilter) {
-    // Groups duplicate-group members adjacent for easy side-by-side review
-    // instead of leaving them scattered in original import order. A stable
-    // sort preserves each group's internal order and every other row's
-    // relative order (non-duplicated rows each have a unique url, so they
-    // sort independently without clustering with anything).
-    entries = entries.slice().sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
   }
   return entries;
 }
@@ -1113,8 +1148,6 @@ function renderResultsTable() {
   // Header "select/deselect all visible" reflects only the currently-
   // filtered rows -- never touches a hidden row's selection.
   updateStampCheckboxState('selectAllVisible', visibleEntries.map((e) => e.id));
-  updateStampCheckboxState('selectDeadLinks', deadLinkCandidateIds());
-  updateStampCheckboxState('selectDuplicates', duplicateCandidateIds());
   for (const entry of visibleEntries) {
     const result = resultsByUrl[entry.url] || null;
     const dupCount = duplicateCountByUrl.get(entry.url) || 1;
@@ -1333,9 +1366,8 @@ function saveEdit(entry, newTitle, newUrl) {
 // prevents any real conflict.
 function setScanButtonsDisabled(disabled) {
   el('btnScan').disabled = disabled;
-  el('btnRetestSelected').disabled = disabled;
   el('btnRetestFailed').disabled = disabled;
-  el('btnRetestFolder').disabled = disabled;
+  el('btnScanUntested').disabled = disabled;
   // Stage 2 group operations -- gated against a running scan from the
   // start, per the spec's "prevent conflicting operations during active
   // scans" (mirrors dashboard.js's setScanButtonsDisabled()).
@@ -1636,7 +1668,25 @@ el('importFile').addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (file) handleImportFile(file);
 });
-el('btnScan').addEventListener('click', () => runScan());
+// The one primary Scan button: context/scope computed fresh on every
+// click (see scanScopeInfo()), always a forced fresh check regardless of
+// any existing result -- no more silent "nothing to test, use Retest to
+// force" (that message now only ever applies to the two Advanced-Mode-only
+// specialized tools below, where it's accurate rather than confusing).
+el('btnScan').addEventListener('click', () => {
+  const scope = scanScopeInfo();
+  if (scope.entries.length === 0) {
+    el('progress').textContent = i18n.t('nothingToScan');
+    return;
+  }
+  runScan(scope.entries, { forceRetest: true });
+});
+// Advanced Mode only: specialized tools for the two cases the single Scan
+// button no longer silently does on every click -- testing only what has
+// no result yet, or only what previously failed.
+el('btnScanUntested').addEventListener('click', () => {
+  runScan(bookmarkEntries.filter((e) => !resultsByUrl[e.url]), { forceRetest: true });
+});
 el('btnRetestFailed').addEventListener('click', () => {
   const failedStatuses = new Set(['not-found', 'gone', 'other-error', 'connection-failed']);
   const entries = bookmarkEntries.filter((e) => {
@@ -1644,21 +1694,6 @@ el('btnRetestFailed').addEventListener('click', () => {
     return r && failedStatuses.has(r.classification);
   });
   runScan(entries, { forceRetest: true });
-});
-// "Select/deselect all visible": adjusts `selectedIds` for every currently-
-// visible (filtered) bookmark only -- a hidden bookmark's selection is
-// never read or written here, so it keeps whatever it already had.
-el('btnRetestSelected').addEventListener('click', () => {
-  runScan(bookmarkEntries.filter((e) => selectedIds.has(e.id)), { forceRetest: true });
-});
-el('btnRetestFolder').addEventListener('click', async () => {
-  if (!selectedFolder) {
-    el('progress').textContent = i18n.t('selectFolderFirst');
-    return;
-  }
-  // forceRetest so this genuinely retests a folder already tested before,
-  // not just whatever in it is still untested.
-  runScan(bookmarkEntries.filter(matchesFolder), { forceRetest: true });
 });
 
 function renderSortArrows() {
@@ -1717,43 +1752,9 @@ el('selectAllVisible').addEventListener('change', (e) => {
   renderResultsTable();
 });
 
-el('simpleDeadOnlyFilter').addEventListener('change', (e) => {
-  simpleDeadOnlyFilter = e.target.checked;
-  renderResultsTable();
-});
-el('simpleDupOnlyFilter').addEventListener('change', (e) => {
-  simpleDupOnlyFilter = e.target.checked;
-  renderResultsTable();
-});
 el('simpleSearchFilter').addEventListener('input', (e) => {
   searchQuery = e.target.value;
   renderResultsTable();
-});
-
-// Bulk "propose a selection" checkboxes -- a direct stamp over their own
-// candidate set (see deadLinkCandidateIds()/duplicateCandidateIds()): no
-// separate memory of "is this bulk rule still active", so toggling one
-// never fights with a manual per-row click made afterward -- the row's own
-// checkbox is simply checked or not, exactly like every other selection
-// control writing to the same `selectedIds` set.
-el('selectDeadLinks').addEventListener('change', (e) => {
-  const checked = e.target.checked;
-  for (const id of deadLinkCandidateIds()) {
-    if (checked) selectedIds.add(id);
-    else selectedIds.delete(id);
-  }
-  renderActionBar();
-  renderResultsTable();
-});
-el('selectDuplicates').addEventListener('change', (e) => {
-  const checked = e.target.checked;
-  for (const id of duplicateCandidateIds()) {
-    if (checked) selectedIds.add(id);
-    else selectedIds.delete(id);
-  }
-  renderActionBar();
-  renderResultsTable();
-  renderDuplicates();
 });
 
 el('btnExportHtml').addEventListener('click', () => exportAllEntries('html'));

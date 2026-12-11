@@ -90,13 +90,12 @@
         <svg class="icon"><use href="#i-search"/></svg>
         <input id="search" type="search" placeholder="Search title or URL" data-i18n-placeholder="search">
       </div>
-      <button id="btnTestAll" class="btn btn-primary" type="button"><svg class="icon"><use href="#i-play"/></svg> <span data-i18n="scanAllCompact">Scan all</span></button>
+      <button id="btnTestAll" class="btn btn-primary" type="button"><svg class="icon"><use href="#i-play"/></svg> <span>Scan All</span></button>
       <div class="menu-wrap">
         <button class="btn" id="scanMoreBtn" type="button" data-i18n-title="moreScanActions" title="More scan actions"><svg class="icon"><use href="#i-more"/></svg></button>
         <div class="menu" id="scanMoreMenu" hidden>
-          <button type="button" id="btnTestFolder" data-i18n="testFolder">Scan This Folder</button>
-          <button type="button" id="btnTestSelected" data-i18n="retestSelected">Scan Selected Bookmarks</button>
-          <button type="button" class="advanced-only" id="btnRetestFailed" data-i18n="retestFailed">Retest Failed</button>
+          <button type="button" class="advanced-only" id="btnScanUntested" data-i18n="scanUntested">Scan Untested</button>
+          <button type="button" class="advanced-only" id="btnRetestFailed" data-i18n="scanFailed">Scan Failed</button>
           <button type="button" class="advanced-only" id="btnOpenSelected" data-i18n="openSelected">Open Selected for Manual Check</button>
           <hr class="advanced-only">
           <button type="button" class="advanced-only" id="btnFlagSelected"><svg class="icon"><use href="#i-flag-fill"/></svg> <span data-i18n="flagSelected">Flag Confirmed-Broken Selected</span></button>
