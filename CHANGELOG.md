@@ -2,6 +2,13 @@
 
 ## 1.0.2 (in development — Stage 5B: visual redesign, both distributions)
 
+- **Portable-only fixes found verifying Stage 5B against the real Go dev
+  build**: the selection row's "Export Selected as HTML/JSON" buttons were
+  nested inside `.icon-toolbar`, whose forced 26×26 icon sizing clipped/
+  overlapped their text — moved into their own row. The backup-selected
+  confirmation message reused the extension's wording ("Recoverable from
+  the Backups & Settings tab"), which doesn't exist in the portable app
+  (it just downloads a JSON file) — now says so accurately.
 - **Reskinned both distributions to the approved Stage 5A visual design**
   (see `design Ideas/STAGE5A_DESIGN_REQUIREMENTS.md`), with no functional
   capability removed:

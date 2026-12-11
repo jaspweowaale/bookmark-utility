@@ -189,15 +189,54 @@ desktop and `ssh hermes`/Bob's Mac — neither has one). The portable
 correctness via a throwaway local static file server mirroring `main.go`'s
 own routes (Node, already available) — CSS loads and renders correctly,
 mode/theme toggles work, zero unexpected console errors beyond the
-expected `/api/*` 404s from the absent backend. **Rebuilding
-`bookmarkutility.exe`/`bookmarkutility-dev.exe` and exercising the
-portable UI's actual scan/import/table flow end-to-end is an outstanding
-item for a session with Go available.** Committed locally only.
+expected `/api/*` 404s from the absent backend.
+
+**Update (2026-12-11, same day, Stage 5B verification): portable rebuilt
+and verified against the real Go backend.** The Go toolchain was in fact
+present on this desktop at `C:\Users\jaspe\GoPortable\go\bin\go.exe`
+(go1.27.4) — the earlier "not reachable" finding was a transient check
+failure, not a real gap; confirmed present and working this session.
+`bookmarkutility-dev.exe` rebuilt via `build-dev.ps1` and exercised live
+against a real imported bookmark file (8 entries, real network targets)
+through the actual backend, not a substitute server. Confirmed working:
+full scan lifecycle (running → percent climbing with real network
+results → completed, frog bar then compact dismissible summary, exactly
+per `src/scanbar.js`'s 3-state design), Select All Visible, sorting,
+Analytics is a genuinely separate full-width `<section>` (not nested
+inside the Scan step — DOM-checked directly), Duplicates group/keep/Apply,
+and — solving a previously-documented gap (`tests/MANUAL_QA.md` listed
+"remove/backup/recover" as still-manual) — a real Delete Selected →
+`confirm()` dialog → accept → non-destructive working-collection change
+→ Undo cycle, fully automated via event-driven CDP dialog handling (see
+memory for the technique; reusable for future sessions). **Two real
+defects found and fixed, both committed** (`d3c8c04`): the selection row's
+"Export Selected as HTML/JSON" buttons were nested inside `.icon-toolbar`,
+whose forced 26×26 icon sizing clipped/overlapped their text; and the
+backup-selected message reused the extension's wording, telling portable
+users to recover from a "Backups & Settings tab" that does not exist
+there (it just downloads a JSON file) — both fixed, both re-verified
+visually afterward. 140/140 unit tests still pass. Left running and open
+in Brave (`http://127.0.0.1:<port>/`, printed by the dev build on launch)
+for the project owner's own interactive testing.
+
+**One material deviation from the approved Stage 5A design found, not
+fixed this session (out of scope — fixing it would be new feature work,
+not verification):** the design doc's "Accepted visual direction" calls
+for Analytics to have "Overview / Domains / Geography / Categories
+sub-tabs." Neither distribution has ever had this — both show all ~10
+analytics blocks in one continuous grid, with no sub-tab navigation. This
+predates Stage 5B (Stage 5B only added the geo-split wrapper inside that
+existing grid) but was never flagged as a deviation before. Analytics
+*is* correctly its own separate, full-width workspace (not nested under
+the bookmark list) — that half of the requirement is met in both
+distributions; only the sub-tab navigation itself is missing. Decision
+needed: build the sub-tabs as a real follow-up stage, or accept the
+single-grid layout as a deliberate simplification and correct the design
+doc instead.
 
 **Outstanding work recorded for the next session (not started, do not
 assume any of this is done):**
-- **Rebuild and functionally test the portable `.exe`** — see the Stage 5B
-  update above; needs a machine/session with the Go toolchain reachable.
+- **Decide on the Analytics sub-tab deviation** above.
 - Whether resized column/sidebar widths should persist across sessions,
   and whether a scan reaching 100% on its own should auto-collapse to the
   summary or pause briefly first, are both still open (Stage 5A design

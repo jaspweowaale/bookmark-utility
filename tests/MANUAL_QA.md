@@ -11,14 +11,30 @@ Already verified by real automated runs this session, with evidence
 recorded in `N:\plans\melodic-crunching-ritchie.md`: item 2 (read fidelity),
 item 3 (duplicate detection), item 5 (flag → unflag round trip, including
 the original defect — confirmed not reproducible). **Still genuinely
-manual** because automating a `confirm()` dialog's accept and a
-`chrome.permissions.request()` grant were not solved this session (narrow,
-specific gaps, not a general block): item 4 (live link testing against a
-real server), item 6 (remove/backup/recover), item 7 (duplicate cleanup
-removal step specifically — detection itself is already verified), item 9
-(resume-after-close, needs a real running scan), item 11. Re-run anything
-below by hand only where marked still-manual, or to double-check an
-automated result.
+manual** because a `chrome.permissions.request()` grant was not solved this
+session (narrow, specific gap, not a general block): item 4 (live link
+testing against a real server, extension context specifically — the
+optional `http(s)://*/*` host permission is gesture-gated and shows a
+native Chrome bubble outside the page that headless CDP has no way to
+interact with). Item 9 (resume-after-close, needs a real running scan) is
+blocked by the same gap in the extension. Re-run anything below by hand
+only where marked still-manual, or to double-check an automated result.
+
+**Update, 2026-12-11 — `confirm()` dialog acceptance IS now solved** (was
+previously listed as unsolved alongside the permission gap above; it is
+a different, independent mechanism and does not need `chrome.permissions`
+at all). Verified end-to-end against the portable distribution's real
+`confirm()` on Delete Selected: open ONE persistent `Page`-domain-enabled
+WebSocket connection, send the triggering click's `Runtime.evaluate`
+WITHOUT waiting for its response (the dialog blocks the renderer, so that
+response will not arrive until the dialog is answered), poll the same
+connection for the `Page.javascriptDialogOpening` event, then send
+`Page.handleJavaScriptDialog(accept:true)`. This resolves item 6
+(remove/backup/recover) and item 7 (duplicate cleanup removal step) for
+any confirm()-gated action in BOTH distributions — the mechanism is the
+same browser API regardless of extension vs. portable context. See
+`N:\.claude\memory\project_chromium_bookmark_manager_v102_stage5b_verification_20261211.md`
+for a concrete reusable script example.
 
 ## Set up a disposable profile
 
