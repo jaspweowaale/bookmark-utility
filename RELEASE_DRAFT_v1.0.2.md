@@ -1,7 +1,12 @@
 # Bookmark Utility v1.0.2
 
-**Status: draft only. Not published to GitHub, the website, or the Chrome
-Web Store — pending explicit authorization.**
+**Status: PUBLISHED 2026-12-11.** GitHub release live at
+`https://github.com/jaspweowaale/bookmark-utility/releases/tag/v1.0.2`;
+website updated; Chrome Web Store v1.0.2 submitted and `PENDING_REVIEW`
+(v0.1.5 stays live until Google approves). See `RELEASE_PLAN.md`'s
+2026-12-11 update for full verification detail. The content below is
+kept as the source copy actually used for the release notes/website/CWS
+listing updates, not re-drafted after the fact.
 
 ## Release notes (GitHub release body)
 

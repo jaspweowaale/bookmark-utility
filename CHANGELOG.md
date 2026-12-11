@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.0.2 (in development — Stage 5C: final design corrections, both distributions)
+## 1.0.2 (2026-12-11) — released on GitHub and as a portable download;
+Chrome Web Store update submitted, PENDING_REVIEW (v0.1.5 stays published
+meanwhile)
 
 - **Stage 5C corrections** (full spec preserved at `STAGE5C_SPEC.md`),
   addressing owner feedback that the portable interface still carried

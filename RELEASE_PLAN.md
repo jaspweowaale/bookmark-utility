@@ -388,10 +388,53 @@ No upload or publish action taken.
 drafted at `RELEASE_DRAFT_v1.0.2.md` — drafts only, nothing deployed,
 pushed, or submitted.
 
-**Still not done, per the explicit no-go instruction for this pass:** no
-GitHub push, no GitHub release, no website deployment, no Chrome Web
-Store submission. Changes committed locally only — see `CHANGELOG.md` for
-the commit this corresponds to.
+**Update (2026-12-11, same day): public release authorized and
+executed.** All four publication steps completed and verified:
+
+- **GitHub**: `main` pushed (`2876457..b2cb089`), tag `v1.0.2` pushed, and
+  the release created at
+  `https://github.com/jaspweowaale/bookmark-utility/releases/tag/v1.0.2`
+  with both verified zips attached (confirmed via `gh release view
+  --json assets`: extension 369,895 bytes, portable 6,492,538 bytes,
+  `state: uploaded`). All prior releases (`v0.1.0`-`v0.1.5`) remain
+  listed, untouched.
+- **Chrome Web Store**: fresh pre-upload `status` check confirmed no
+  conflicting `submittedItemRevisionStatus` (v0.1.5 `PUBLISHED`/100% only).
+  `upload --expect-version 1.0.2` returned `uploadState: SUCCEEDED`;
+  `publish` returned `state: PENDING_REVIEW`. Final `status` check
+  confirms both pieces of evidence agree:
+  `publishedItemRevisionStatus` (v0.1.5, `PUBLISHED`, 100%, unchanged)
+  **and** `submittedItemRevisionStatus` (v1.0.2, `PENDING_REVIEW`, 100%).
+  **Listing text/screenshots were not touched via API** (no such
+  endpoint) — see the manual Developer Dashboard steps in
+  `dist\store-assets\cws-listing-draft.md`'s 2026-12-11 update.
+- **Website** (`holisticdata.com`): homepage and
+  `holisticdata.com/bookmark-utility/` updated via
+  `/usr/local/sbin/deploy-site-content.py --site holisticdata --apply`
+  (dry run first, confirmed `1 new, 5 changed, 0 already identical`,
+  then applied; backups at
+  `/root/site_deploy_backup_holisticdata_12112026_072228` on Hetzner;
+  post-install verification `6/6` matched the manifest). Download links
+  now point at `v1.0.2`; the extension row explicitly states the Chrome
+  Web Store still serves v0.1.5 pending Google's review, with a direct
+  v1.0.2 zip link offered meanwhile — no claim of CWS v1.0.2 availability
+  before Google approves it. Three screenshots refreshed in place
+  (`screenshot-1-simple-mode.png`, `-2-advanced-mode.png`,
+  `-3-duplicate-cleanup.png`) and one new one added
+  (`screenshot-3b-context-aware-scan.png`); `screenshot-4-sort-indicators
+  .png`/`screenshot-5-vietnamese.png` left as-is (unaffected features).
+  Verified live: homepage and product page both `200`, the new
+  screenshot `200`, both v1.0.2 download links `200` with
+  `Content-Length` matching the hashed zips exactly, "New in v1.0.2" copy
+  present on both pages.
+- Remote temp staging directory on Hetzner (`/tmp/bku-v102-deploy`)
+  removed after a successful apply; the tool's own pre-apply backup
+  under `/root/` was left in place, not touched.
+
+Nothing further pending from this release's own scope. Any follow-up
+(native Vietnamese review of CWS copy, a refreshed Vietnamese-interface
+screenshot, promo-tile regeneration) is optional future work, not part
+of this authorization.
 
 Everything below this point describes the **pre-release planning state**
 (current version read "0.1.0, unpublished" at the time it was written) and
