@@ -1504,7 +1504,7 @@ function backupSelectedGroup() {
     return;
   }
   exportSelected('json', new Set(entries.map((e) => e.id)));
-  el('progress').textContent = i18n.t('backedUp', { n: i18n.number(entries.length) });
+  el('progress').textContent = i18n.t('backedUpPortable', { n: i18n.number(entries.length) });
 }
 
 // Removes every selected bookmark from workingTree only -- never touches

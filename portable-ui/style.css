@@ -176,6 +176,10 @@ html[data-theme="dark"] .scan-summary-row { color: #f0b35c; }
 .icon-toolbar button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .icon-toolbar button.danger:hover:not(:disabled) { background: #fde8ea; color: var(--danger); }
 html[data-theme="dark"] .icon-toolbar button.danger:hover:not(:disabled) { background: #3a1f22; color: #ff6b81; }
+/* Text-labeled, not icon-only -- kept out of .icon-toolbar so its forced
+   26x26 icon-button sizing doesn't clip/overlap these buttons' text
+   (confirmed this was happening when they lived inside .icon-toolbar). */
+.selection-row-exports { display: flex; gap: 6px; }
 .search-box { position: relative; min-width: 220px; flex: 1 1 auto; }
 .search-box svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--text-faint); }
 .search-box input { width: 100%; padding: 6px 10px 6px 30px; border-radius: 7px; }
