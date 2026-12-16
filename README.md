@@ -185,3 +185,10 @@ blocked, both distribution options), `tests/PORTABLE_SECURITY.md`
 - Advanced mode's "diagnostics" is limited to showing the error message/
   timeout flag already captured by the link-test engine next to a failed
   result — there is no separate log/console view.
+
+## Support Development
+
+If you find our utilities useful, you can support continued development
+through Ko-fi. Contributions are entirely optional.
+
+https://ko-fi.com/holisticdataprojects
