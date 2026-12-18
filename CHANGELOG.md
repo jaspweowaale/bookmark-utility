@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.3 (not yet released) — Check for Updates
+
+- Added **Check for Updates** to the About dialog (`src/about.js`, shared
+  by both the extension and portable distributions) — manual click only,
+  checks `jaspweowaale/bookmark-utility`'s latest GitHub release against
+  the running version. No automatic/background check, no telemetry.
+- Version bump only for this change — content differs from the published
+  1.0.2 binaries, so it ships under a new version number rather than
+  silently replacing them.
+
 ## 1.0.2 (2026-12-11) — released on GitHub, as a portable download, and
 on the Chrome Web Store (PUBLISHED at 100%, confirmed same day — Google's
 review completed faster than the PENDING_REVIEW state originally recorded
