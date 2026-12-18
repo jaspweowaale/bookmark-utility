@@ -456,6 +456,53 @@ portable backend (`bookmarkutility.exe`, PID 4060, port 54536) opened
 earlier in Brave for manual review — confirmed by path/port before
 stopping, no other project-related processes found running.
 
+**Update (2026-12-18): v1.0.3 released — Check for Updates, full seven-item
+checklist completed and verified.** Source change: `src/about.js` gained a
+manual "Check for Updates" link in the About dialog (shared by both
+distributions) — checks `jaspweowaale/bookmark-utility`'s latest GitHub
+release against the running version, only when clicked, no automatic or
+background check. `go build`/`go vet`/`go test` all clean (no new vet
+findings beyond the pre-existing ones). No screenshot refresh needed —
+confirmed none of the website/CWS screenshots (`simple`/`advanced`/
+`duplicates`/`folder-management`) depict the About dialog.
+- **GitHub**: commit `5c47cb9` pushed to `main`, tag `v1.0.3` pushed,
+  release created at
+  `https://github.com/jaspweowaale/bookmark-utility/releases/tag/v1.0.3`
+  with both zips attached and verified `state: uploaded` (extension
+  370,739 bytes sha `92ac1179...`, portable 6,493,803 bytes sha
+  `e7b2aaee...` — both independently matched between the local build and
+  the uploaded GitHub asset). All prior releases remain listed, untouched.
+- **Portable + extension packages**: rebuilt via `package-release.ps1`
+  (which itself calls `build-release.ps1`) — `dist\portable-v1.0.3\`,
+  `dist\extension-v1.0.3\`, `bookmark-utility-portable-v1.0.3.zip`,
+  `bookmark-utility-extension-v1.0.3.zip`. Release exe byte-scanned for
+  the developer username/path — 0 hits, same as every prior release.
+- **Chrome Web Store**: fresh pre-upload `status` confirmed clean state
+  (v1.0.2 `PUBLISHED`/100%, no conflicting submission). `upload
+  --expect-version 1.0.3` → `uploadState: SUCCEEDED`. `publish` →
+  `PENDING_REVIEW`. Final `status` check confirms both pieces of evidence
+  agree: `publishedItemRevisionStatus` (v1.0.2, `PUBLISHED`, 100%,
+  unchanged) **and** `submittedItemRevisionStatus` (v1.0.3,
+  `PENDING_REVIEW`, 100%). Listing text/screenshots not touched via API
+  (no such endpoint) — unchanged from the `V1.0.3_BACKLOG.md` manual-step
+  note.
+- **Website**: `holisticdata.com/bookmark-utility/` deployed via
+  `deploy-site-content.py` (dry-run then `--apply`, both verified clean —
+  1 file changed, 0 unexpected). Live-verified: "Current status — Public
+  Release" (beta label removed — see below), the previously-stale
+  "v0.1.5 live / v1.0.2 awaiting review" text corrected to the real,
+  accurate v1.0.2/v1.0.3 status, both v1.0.3 download links return live
+  `200`s. Historical "New in v1.0.2" captions were correctly left
+  unchanged (describe a past release, not this one) — caught and fixed a
+  self-inflicted mistake where a blanket find/replace had wrongly bumped
+  them to v1.0.3 before this deploy went out.
+- **"Public Beta" removed** from the live website's status heading as
+  part of this release (it had been stale since before v1.0.2 — the
+  product itself never showed a beta badge in-app; only the marketing
+  page's copy was out of date). Audio Duplicate Finder's "Public Beta"
+  label was explicitly NOT touched (separate project, still genuinely
+  beta — its own in-app About badge hasn't shipped the fix yet).
+
 Everything below this point describes the **pre-release planning state**
 (current version read "0.1.0, unpublished" at the time it was written) and
 is kept only as the original research record (license options considered,
